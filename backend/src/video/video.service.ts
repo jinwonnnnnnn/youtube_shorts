@@ -4,6 +4,7 @@ import { spawn } from 'child_process';
 import * as ffmpeg from 'fluent-ffmpeg';
 import * as fs from 'fs';
 import * as path from 'path';
+import { ImageService } from './image.service';
 
 export interface VideoAssembleOptions {
   audioPath: string;
@@ -13,20 +14,15 @@ export interface VideoAssembleOptions {
   uploadId: string;
 }
 
-const CATEGORY_COLORS: Record<string, { bg: string; accent: string }> = {
-  'AI & Technology': { bg: '0a0a2e', accent: '6c63ff' },
-  'Life Hacks':      { bg: '0d1b0d', accent: '4caf50' },
-  'Quick Facts':     { bg: '1a0a00', accent: 'ff9800' },
-  'Finance Tips':    { bg: '0a1628', accent: '2196f3' },
-  'Health & Fitness':{ bg: '1a0a1a', accent: 'e91e63' },
-};
-
 @Injectable()
 export class VideoService {
   private readonly logger = new Logger(VideoService.name);
   private readonly outputDir: string;
 
-  constructor(private readonly config: ConfigService) {
+  constructor(
+    private readonly config: ConfigService,
+    private readonly imageService: ImageService,
+  ) {
     this.outputDir = config.get('VIDEO_OUTPUT_DIR', './generated/videos');
     fs.mkdirSync(this.outputDir, { recursive: true });
   }
@@ -34,55 +30,80 @@ export class VideoService {
   async assemble(options: VideoAssembleOptions): Promise<string> {
     const { audioPath, script, title, category, uploadId } = options;
     const outputPath = path.join(this.outputDir, `${uploadId}.mp4`);
-    const srtPath = await this.writeSrt(script, audioPath, uploadId);
 
-    const colors = CATEGORY_COLORS[category] ?? { bg: '111111', accent: 'ffffff' };
-    const safeTitle = title.replace(/['"\\:]/g, '').substring(0, 30);
-    const safeCategory = category.replace(/['"\\:&]/g, '').toUpperCase();
+    // 1. 오디오 길이 먼저 측정
+    const audioDuration = await this.getAudioDuration(audioPath);
+    const srtPath = await this.writeSrt(script, audioDuration, uploadId);
 
-    const absAudio = path.resolve(audioPath);
-    const absSrt = path.resolve(srtPath);
-    const absOutput = path.resolve(outputPath);
+    // 2. 배경 이미지 생성
+    this.logger.log('배경 이미지 생성 중...');
+    const bgPath = await this.imageService.generateBackground(category, title, this.outputDir, uploadId);
 
-    this.logger.log(`비디오 조립 시작: ${uploadId}`);
+    // 3. 자막 프레임 생성 (훅 포함, 단어 청크 분할)
+    this.logger.log('자막 프레임 생성 중...');
+    const frames = await this.imageService.generateSubtitleFrames(
+      bgPath, srtPath, this.outputDir, uploadId, category, title, audioDuration,
+    );
 
-    // macOS 기본 한국어 폰트
-    const fontPath = '/System/Library/Fonts/Supplemental/AppleGothic.ttf';
-    const hasFont = fs.existsSync(fontPath);
-    const fontOpt = hasFont ? `fontfile=${fontPath}:` : '';
+    // 4. FFmpeg concat 리스트 생성
+    const concatListPath = path.join(this.outputDir, `${uploadId}_concat.txt`);
+    await this.buildConcatList(bgPath, frames, concatListPath, audioDuration);
 
-    // SRT 경로 콜론 이스케이프 (FFmpeg 필터 파서 요구사항)
-    const escapedSrt = absSrt.replace(/\\/g, '/').replace(/:/g, '\\:');
+    // 4. FFmpeg로 영상 조립
+    this.logger.log('FFmpeg 영상 조립 중...');
+    await this.runFfmpeg(concatListPath, audioPath, outputPath);
 
-    // drawtext는 ffmpeg freetype 지원 필요 — 설치 여부에 따라 자동 선택
-    const hasDrawtext = await this.checkFilter('drawtext');
+    // 5. 임시 파일 정리
+    this.cleanup(bgPath, frames.map((f) => f.framePath), concatListPath, srtPath);
 
-    const vfParts = [
-      `drawbox=x=0:y=0:w=1080:h=12:color=0x${colors.accent}@1.0:t=fill`,
-      `drawbox=x=0:y=1908:w=1080:h=12:color=0x${colors.accent}@1.0:t=fill`,
-    ];
 
-    if (hasDrawtext) {
-      vfParts.push(
-        `drawtext=${fontOpt}text='${safeCategory}':fontsize=32:fontcolor=0x${colors.accent}:x=(w-text_w)/2:y=40`,
-        `drawtext=${fontOpt}text='${safeTitle}':fontsize=36:fontcolor=white:x=(w-text_w)/2:y=110`,
-      );
+    return outputPath;
+  }
 
-      // SRT 자막 (subtitles 필터)
-      const escapedSrt = absSrt.replace(/\\/g, '/').replace(/[[\]]/g, '\\$&');
-      vfParts.push(
-        `subtitles=filename='${escapedSrt}':force_style='Fontsize=30,PrimaryColour=&H00FFFFFF,BackColour=&H80000000,Outline=0,Shadow=0,MarginV=160,Alignment=2,Bold=1'`,
-      );
+  private async buildConcatList(
+    bgPath: string,
+    frames: { framePath: string; start: number; end: number }[],
+    concatListPath: string,
+    totalDuration: number,
+  ): Promise<void> {
+    const lines: string[] = [];
+    let prevEnd = 0;
+    const p = (f: string) => path.resolve(f).replace(/'/g, "'\\''");
+
+    for (const frame of frames) {
+      // 훅 프레임 등 이전 프레임과 겹치면 앞부분 건너뜀
+      const effectiveStart = Math.max(frame.start, prevEnd);
+      if (effectiveStart >= frame.end - 0.02) continue; // 완전히 겹침
+
+      // gap → 배경만 표시
+      if (effectiveStart > prevEnd + 0.05) {
+        lines.push(`file '${p(bgPath)}'`);
+        lines.push(`duration ${(effectiveStart - prevEnd).toFixed(3)}`);
+      }
+      lines.push(`file '${p(frame.framePath)}'`);
+      lines.push(`duration ${(frame.end - effectiveStart).toFixed(3)}`);
+      prevEnd = frame.end;
     }
 
-    const vf = vfParts.join(',');
+    if (prevEnd < totalDuration - 0.05) {
+      lines.push(`file '${p(bgPath)}'`);
+      lines.push(`duration ${(totalDuration - prevEnd).toFixed(3)}`);
+    }
 
+    // concat demuxer는 마지막 파일을 한 번 더 명시해야 함
+    const lastFrame = frames.length > 0 ? frames[frames.length - 1].framePath : bgPath;
+    lines.push(`file '${p(lastFrame)}'`);
+
+    fs.writeFileSync(concatListPath, lines.join('\n'), 'utf8');
+  }
+
+  private runFfmpeg(concatListPath: string, audioPath: string, outputPath: string): Promise<void> {
     const args = [
       '-y',
-      '-f', 'lavfi',
-      '-i', `color=c=#${colors.bg}:size=1080x1920:rate=30`,
-      '-i', absAudio,
-      '-vf', vf,
+      '-f', 'concat',
+      '-safe', '0',
+      '-i', path.resolve(concatListPath),
+      '-i', path.resolve(audioPath),
       '-c:v', 'libx264',
       '-preset', 'fast',
       '-crf', '20',
@@ -91,7 +112,8 @@ export class VideoService {
       '-shortest',
       '-pix_fmt', 'yuv420p',
       '-movflags', '+faststart',
-      absOutput,
+      '-vf', 'scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2',
+      path.resolve(outputPath),
     ];
 
     return new Promise((resolve, reject) => {
@@ -101,27 +123,24 @@ export class VideoService {
       proc.stderr.on('data', (d: Buffer) => stderr.push(d.toString()));
       proc.on('close', (code) => {
         if (code === 0) {
-          this.logger.log(`비디오 조립 완료: ${absOutput}`);
-          resolve(absOutput);
+          this.logger.log(`영상 조립 완료: ${outputPath}`);
+          resolve();
         } else {
-          const errMsg = stderr.slice(-5).join('');
-          this.logger.error(`FFmpeg 종료 코드 ${code}: ${errMsg}`);
-          reject(new Error(`FFmpeg 오류 (code ${code}): ${errMsg}`));
+          reject(new Error(`FFmpeg 오류 (code ${code}): ${stderr.slice(-3).join('')}`));
         }
       });
       proc.on('error', reject);
     });
   }
 
-  private async writeSrt(script: string, audioPath: string, uploadId: string): Promise<string> {
-    const duration = await this.getAudioDuration(audioPath);
-    const sentences = script.match(/[^.!?。]+[.!?。]?/g) ?? [script];
+  private async writeSrt(script: string, duration: number, uploadId: string): Promise<string> {
+    const sentences = script.match(/[^.!?。\n]+[.!?。]?/g)?.filter((s) => s.trim()) ?? [script];
     const timePerSentence = duration / sentences.length;
 
     const srtContent = sentences
       .map((sentence, i) => {
         const start = i * timePerSentence;
-        const end = Math.min((i + 1) * timePerSentence, duration);
+        const end = Math.min((i + 1) * timePerSentence - 0.1, duration);
         return [i + 1, `${this.toSrtTime(start)} --> ${this.toSrtTime(end)}`, sentence.trim(), ''].join('\n');
       })
       .join('\n');
@@ -129,16 +148,6 @@ export class VideoService {
     const srtPath = path.join(this.outputDir, `${uploadId}.srt`);
     fs.writeFileSync(srtPath, srtContent, 'utf8');
     return srtPath;
-  }
-
-  private checkFilter(filterName: string): Promise<boolean> {
-    return new Promise((resolve) => {
-      const proc = spawn('ffmpeg', ['-filters']);
-      let out = '';
-      proc.stdout.on('data', (d: Buffer) => (out += d.toString()));
-      proc.stderr.on('data', (d: Buffer) => (out += d.toString()));
-      proc.on('close', () => resolve(out.includes(` ${filterName} `)));
-    });
   }
 
   private getAudioDuration(audioPath: string): Promise<number> {
@@ -156,5 +165,14 @@ export class VideoService {
     const s = Math.floor(seconds % 60);
     const ms = Math.floor((seconds % 1) * 1000);
     return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':') + ',' + String(ms).padStart(3, '0');
+  }
+
+  private cleanup(...args: (string | string[])[]): void {
+    for (const item of args) {
+      const files = Array.isArray(item) ? item : [item];
+      for (const f of files) {
+        try { fs.unlinkSync(f); } catch { /* 무시 */ }
+      }
+    }
   }
 }

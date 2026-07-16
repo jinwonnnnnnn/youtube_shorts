@@ -85,6 +85,12 @@ export class YoutubeService {
     return { videoId, videoUrl };
   }
 
+  async deleteVideo(videoId: string): Promise<{ success: boolean }> {
+    this.logger.log(`YouTube 영상 삭제: ${videoId}`);
+    await this.youtube.videos.delete({ id: videoId });
+    return { success: true };
+  }
+
   getAuthUrl(): string {
     return this.oauth2Client.generateAuthUrl({
       access_type: 'offline',

@@ -1,4 +1,4 @@
-import { Controller, Get, Query, Redirect } from '@nestjs/common';
+import { Controller, Get, Delete, Param, Query, Redirect } from '@nestjs/common';
 import { YoutubeService } from './youtube.service';
 
 @Controller('youtube')
@@ -14,6 +14,11 @@ export class YoutubeController {
   }
 
   // GET /youtube/callback?code=... → refresh token 출력 (최초 1회)
+  @Delete(':videoId')
+  deleteVideo(@Param('videoId') videoId: string) {
+    return this.youtubeService.deleteVideo(videoId);
+  }
+
   @Get('callback')
   async handleCallback(@Query('code') code: string) {
     const refreshToken = await this.youtubeService.exchangeCodeForRefreshToken(code);
