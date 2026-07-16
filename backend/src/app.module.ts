@@ -1,0 +1,27 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
+import { PrismaService } from './prisma/prisma.service';
+import { ContentModule } from './content/content.module';
+import { TtsModule } from './tts/tts.module';
+import { VideoModule } from './video/video.module';
+import { YoutubeModule } from './youtube/youtube.module';
+import { UploadsModule } from './uploads/uploads.module';
+import { SchedulerModule } from './scheduler/scheduler.module';
+import { AgentModule } from './agent/agent.module';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    ScheduleModule.forRoot(),
+    ContentModule,
+    TtsModule,
+    VideoModule,
+    YoutubeModule,
+    UploadsModule,
+    SchedulerModule,
+    AgentModule,
+  ],
+  providers: [PrismaService],
+})
+export class AppModule {}

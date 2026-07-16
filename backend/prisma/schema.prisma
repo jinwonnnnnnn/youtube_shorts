@@ -1,0 +1,38 @@
+// Prisma 7: datasource url은 prisma.config.ts에서 관리
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Upload {
+  id           String       @id @default(cuid())
+  title        String
+  description  String
+  script       String       @db.Text
+  category     String
+  tags         String[]
+  status       UploadStatus @default(PENDING)
+  youtubeId    String?
+  youtubeUrl   String?
+  videoPath    String?
+  audioPath    String?
+  errorMessage String?
+  scheduledAt  DateTime
+  uploadedAt   DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+}
+
+enum UploadStatus {
+  PENDING
+  SCRIPT_GENERATED
+  AUDIO_GENERATED
+  VIDEO_ASSEMBLED
+  UPLOADING
+  PUBLISHED
+  FAILED
+}

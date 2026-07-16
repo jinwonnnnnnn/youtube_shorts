@@ -1,0 +1,43 @@
+# 의존성
+node_modules/
+dist/
+.pnpm-store/
+
+# 환경변수 (절대 커밋 금지)
+.env
+.env.*
+*.env.local
+!.env.example
+
+# GCP 서비스 계정 키 (절대 커밋 금지)
+backend/credentials/
+credentials/
+*.json
+!package.json
+!tsconfig.json
+!nest-cli.json
+
+# 생성된 미디어 파일
+backend/generated/
+generated/
+
+# 로그
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Prisma
+backend/prisma/migrations/
+
+# 빌드 캐시
+.turbo/
+*.tsbuildinfo

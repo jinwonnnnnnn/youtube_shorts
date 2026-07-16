@@ -1,0 +1,100 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { google, youtube_v3 } from 'googleapis';
+import * as fs from 'fs';
+
+export interface UploadOptions {
+  videoPath: string;
+  title: string;
+  description: string;
+  tags: string[];
+  category: string;
+}
+
+export interface UploadResult {
+  videoId: string;
+  videoUrl: string;
+}
+
+// YouTube 카테고리 ID 매핑
+const CATEGORY_ID_MAP: Record<string, string> = {
+  'AI & Technology': '28', // Science & Technology
+  'Life Hacks': '26',      // Howto & Style
+  'Quick Facts': '27',     // Education
+  'Finance Tips': '22',    // People & Blogs
+  'Health & Fitness': '17', // Sports
+};
+
+@Injectable()
+export class YoutubeService {
+  private readonly logger = new Logger(YoutubeService.name);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private readonly oauth2Client: any;
+  private readonly youtube: youtube_v3.Youtube;
+
+  constructor(private readonly config: ConfigService) {
+    this.oauth2Client = new google.auth.OAuth2(
+      config.getOrThrow('YOUTUBE_CLIENT_ID'),
+      config.getOrThrow('YOUTUBE_CLIENT_SECRET'),
+      config.getOrThrow('YOUTUBE_REDIRECT_URI'),
+    );
+
+    const refreshToken = config.get('YOUTUBE_REFRESH_TOKEN');
+    if (refreshToken) {
+      this.oauth2Client.setCredentials({ refresh_token: refreshToken });
+    }
+
+    this.youtube = google.youtube({ version: 'v3', auth: this.oauth2Client });
+  }
+
+  async upload(options: UploadOptions): Promise<UploadResult> {
+    const { videoPath, title, description, tags, category } = options;
+
+    const safeTitle = title.includes('#Shorts') ? title : `${title} #Shorts`;
+    const categoryId = CATEGORY_ID_MAP[category] ?? '22';
+
+    this.logger.log(`YouTube 업로드 시작: ${safeTitle}`);
+
+    const response = await this.youtube.videos.insert({
+      part: ['snippet', 'status'],
+      requestBody: {
+        snippet: {
+          title: safeTitle.substring(0, 100),
+          description,
+          tags: [...tags, 'Shorts', '쇼츠', '유튜브쇼츠'],
+          categoryId,
+          defaultLanguage: 'ko',
+          defaultAudioLanguage: 'ko',
+        },
+        status: {
+          privacyStatus: 'public',
+          selfDeclaredMadeForKids: false,
+          madeForKids: false,
+        },
+      },
+      media: {
+        mimeType: 'video/mp4',
+        body: fs.createReadStream(videoPath),
+      },
+    });
+
+    const videoId = response.data.id!;
+    const videoUrl = `https://www.youtube.com/shorts/${videoId}`;
+
+    this.logger.log(`업로드 완료: ${videoUrl}`);
+    return { videoId, videoUrl };
+  }
+
+  getAuthUrl(): string {
+    return this.oauth2Client.generateAuthUrl({
+      access_type: 'offline',
+      prompt: 'consent',
+      scope: ['https://www.googleapis.com/auth/youtube.upload'],
+    });
+  }
+
+  async exchangeCodeForRefreshToken(code: string): Promise<string> {
+    const { tokens } = await this.oauth2Client.getToken(code);
+    return tokens.refresh_token ?? '';
+  }
+}

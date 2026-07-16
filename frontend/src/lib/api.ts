@@ -1,0 +1,17 @@
+import axios from 'axios';
+import type { Upload, UploadStats } from '../types/upload';
+
+const client = axios.create({ baseURL: '/api' });
+
+export const api = {
+  uploads: {
+    list: (skip = 0, take = 20) =>
+      client.get<Upload[]>('/uploads', { params: { skip, take } }).then((r) => r.data),
+    one: (id: string) => client.get<Upload>(`/uploads/${id}`).then((r) => r.data),
+    stats: () => client.get<UploadStats>('/uploads/stats').then((r) => r.data),
+  },
+  scheduler: {
+    trigger: () => client.post<{ success: boolean; uploadId?: string; error?: string }>('/scheduler/trigger').then((r) => r.data),
+    status: () => client.get<{ isRunning: boolean }>('/scheduler/status').then((r) => r.data),
+  },
+};
