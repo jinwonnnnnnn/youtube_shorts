@@ -84,9 +84,13 @@ export class SchedulerService {
     });
 
     try {
-      // 1단계: Claude API 콘텐츠 생성
+      // 1단계: Claude API 콘텐츠 생성 (최근 제목 중복 방지)
       this.logger.log('[1/4] Claude API - 콘텐츠 생성 중...');
-      const generated = await this.content.generateContent(categoryOverride);
+      const recentUploads = await this.uploads.findAll({ take: 10 });
+      const recentTitles = recentUploads
+        .filter((u) => u.status === 'PUBLISHED' && u.title)
+        .map((u) => u.title);
+      const generated = await this.content.generateContent(categoryOverride, recentTitles);
 
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.SCRIPT_GENERATED, {
         title: generated.title,
