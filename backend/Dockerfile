@@ -13,7 +13,7 @@ RUN pnpm prisma generate
 
 # 나머지 소스 복사 후 빌드
 COPY backend/ .
-RUN pnpm build
+RUN pnpm build && ls dist/main.js
 
 # --- runtime ---
 FROM node:20-alpine

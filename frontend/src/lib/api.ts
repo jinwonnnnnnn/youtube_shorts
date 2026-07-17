@@ -1,7 +1,7 @@
 import axios from 'axios';
 import type { Upload, UploadStats } from '../types/upload';
 
-const client = axios.create({ baseURL: '/api' });
+const client = axios.create({ baseURL: import.meta.env.VITE_API_URL ?? '/api' });
 
 export const api = {
   uploads: {

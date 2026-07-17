@@ -16,6 +16,7 @@ credentials/
 !package.json
 !tsconfig.json
 !nest-cli.json
+!vercel.json
 
 # 생성된 미디어 파일
 backend/generated/
