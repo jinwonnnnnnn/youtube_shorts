@@ -1,0 +1,7 @@
+backend/node_modules
+backend/dist
+backend/generated
+backend/.env
+backend/credentials
+**/node_modules
+**/.git
