@@ -11,7 +11,14 @@ export class TtsService {
   private readonly outputDir: string;
 
   constructor(private readonly config: ConfigService) {
-    this.client = new TextToSpeechClient();
+    // Railway 환경: GOOGLE_APPLICATION_CREDENTIALS_JSON (JSON 문자열)
+    // 로컬 환경: GOOGLE_APPLICATION_CREDENTIALS (파일 경로)
+    const credJson = config.get<string>('GOOGLE_APPLICATION_CREDENTIALS_JSON');
+    if (credJson) {
+      this.client = new TextToSpeechClient({ credentials: JSON.parse(credJson) });
+    } else {
+      this.client = new TextToSpeechClient();
+    }
     this.outputDir = config.get('AUDIO_OUTPUT_DIR', './generated/audio');
     fs.mkdirSync(this.outputDir, { recursive: true });
   }
