@@ -21,12 +21,10 @@ FROM node:20-alpine
 RUN apk add --no-cache ffmpeg
 
 WORKDIR /app
-COPY backend/package.json backend/pnpm-lock.yaml ./
-RUN npm install -g pnpm && pnpm install --frozen-lockfile --prod
 
-# 생성된 Prisma 클라이언트 복사 (prisma generate 결과물)
-COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
-
+# pnpm 가상 스토어에 생성된 Prisma 클라이언트 포함 전체 node_modules 복사
+COPY backend/package.json ./
+COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY backend/prisma ./prisma
 COPY backend/prisma.config.ts ./
