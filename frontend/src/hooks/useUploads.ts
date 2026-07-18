@@ -5,7 +5,7 @@ export function useUploadList(skip = 0, take = 20) {
   return useQuery({
     queryKey: ['uploads', skip, take],
     queryFn: () => api.uploads.list(skip, take),
-    refetchInterval: 10_000, // 10초마다 자동 갱신
+    refetchInterval: 60_000,
   });
 }
 
@@ -13,7 +13,7 @@ export function useUploadStats() {
   return useQuery({
     queryKey: ['uploads', 'stats'],
     queryFn: api.uploads.stats,
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
   });
 }
 
@@ -21,7 +21,7 @@ export function useSchedulerStatus() {
   return useQuery({
     queryKey: ['scheduler', 'status'],
     queryFn: api.scheduler.status,
-    refetchInterval: 5_000,
+    refetchInterval: 30_000,
   });
 }
 
