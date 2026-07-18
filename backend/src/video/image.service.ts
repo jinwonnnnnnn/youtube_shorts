@@ -252,7 +252,25 @@ export class ImageService {
     return lines.length > 0 ? lines : [text];
   }
 
-  private parseSrt(content: string): { start: number; end: number; text: string }[] {
+  parseSubtitleChunks(srtContent: string, totalDuration: number): { text: string; start: number; end: number }[] {
+    const rawSubtitles = this.parseSrt(srtContent);
+    const chunks: { text: string; start: number; end: number }[] = [];
+    for (const sub of rawSubtitles) {
+      const wordChunks = chunkWords(sub.text, 4);
+      const duration = sub.end - sub.start;
+      const timePerChunk = duration / wordChunks.length;
+      wordChunks.forEach((chunk, i) => {
+        chunks.push({
+          text: chunk,
+          start: sub.start + i * timePerChunk,
+          end: Math.min(sub.start + (i + 1) * timePerChunk, totalDuration),
+        });
+      });
+    }
+    return chunks;
+  }
+
+  parseSrt(content: string): { start: number; end: number; text: string }[] {
     return content.trim().split(/\n\n+/).map((block) => {
       const lines = block.split('\n');
       const [startStr, endStr] = (lines[1] ?? '').split(' --> ');

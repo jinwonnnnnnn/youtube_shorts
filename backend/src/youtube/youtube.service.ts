@@ -85,6 +85,21 @@ export class YoutubeService {
     return { videoId, videoUrl };
   }
 
+  async getTrending(): Promise<string[]> {
+    try {
+      const res = await this.youtube.videos.list({
+        part: ['snippet'],
+        chart: 'mostPopular',
+        regionCode: 'KR',
+        maxResults: 10,
+      });
+      return (res.data.items ?? []).map((v) => v.snippet?.title ?? '').filter(Boolean);
+    } catch (err) {
+      this.logger.warn(`트렌딩 조회 실패: ${err instanceof Error ? err.message : String(err)}`);
+      return [];
+    }
+  }
+
   async deleteVideo(videoId: string): Promise<{ success: boolean }> {
     this.logger.log(`YouTube 영상 삭제: ${videoId}`);
     await this.youtube.videos.delete({ id: videoId });

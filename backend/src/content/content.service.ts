@@ -146,6 +146,7 @@ export interface GeneratedContent {
   script: string;
   category: string;
   tags: string[];
+  pexelsQuery: string;
 }
 
 @Injectable()
@@ -185,6 +186,7 @@ export class ContentService {
   async generateContent(
     categoryOverride?: string,
     recentTitles: string[] = [],
+    trendingTitles: string[] = [],
   ): Promise<GeneratedContent> {
     const category = categoryOverride
       ? (CATEGORIES.find((c) => c.name === categoryOverride) ?? this.getTodayCategory())
@@ -198,6 +200,11 @@ export class ContentService {
         ? `\n\n⚠️ 아래 주제와 겹치면 절대 안 됨 (최근 업로드):\n${recentTitles.slice(0, 8).map((t) => `- ${t}`).join('\n')}`
         : '';
 
+    const trendingHint =
+      trendingTitles.length > 0
+        ? `\n\n🔥 오늘 유튜브 한국 트렌딩 TOP (참고만 할 것, 직접 언급하지 말 것):\n${trendingTitles.slice(0, 5).map((t, i) => `${i + 1}. ${t}`).join('\n')}\n위 트렌딩에서 영감을 받되, 카테고리(${category.name})에 맞는 주제로 변환해서 생성하세요.`
+        : '';
+
     const message = await this.client.messages.create({
       model: 'claude-sonnet-4-6',
       max_tokens: 1200,
@@ -209,14 +216,15 @@ export class ContentService {
 카테고리: ${category.name}
 이번 영상 주제: **${subTopic}**
 타겟 시청자: ${category.targetAge}
-${avoidList}
+${avoidList}${trendingHint}
 
 아래 JSON 형식으로만 응답하세요 (다른 텍스트 없이 JSON만):
 {
   "title": "클릭 유도하는 제목 (최대 70자, 숫자/감탄사 활용, #Shorts 포함)",
   "description": "영상 설명 (300~500자, 해시태그 7개 이상, #Shorts #쇼츠 필수)",
   "script": "45~55초 분량 나레이션 (${category.targetAge} 구어체, 아래 조건 필수 준수)",
-  "tags": ["태그1", "태그2", "태그3", "태그4", "태그5", "Shorts", "쇼츠"]
+  "tags": ["태그1", "태그2", "태그3", "태그4", "태그5", "Shorts", "쇼츠"],
+  "pexelsQuery": "3-5 English keywords for Pexels video search matching the video topic (e.g. technology computer ai robot)"
 }
 
 스크립트 필수 조건:
@@ -234,6 +242,6 @@ ${avoidList}
     if (!jsonMatch) throw new Error(`Claude 응답 파싱 실패: ${text.slice(0, 200)}`);
 
     const parsed = JSON.parse(jsonMatch[0]) as Omit<GeneratedContent, 'category'>;
-    return { ...parsed, category: category.name };
+    return { ...parsed, pexelsQuery: parsed.pexelsQuery ?? category.name.toLowerCase(), category: category.name };
   }
 }

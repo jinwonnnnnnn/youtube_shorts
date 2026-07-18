@@ -9,6 +9,7 @@ import { YoutubeModule } from './youtube/youtube.module';
 import { UploadsModule } from './uploads/uploads.module';
 import { SchedulerModule } from './scheduler/scheduler.module';
 import { AgentModule } from './agent/agent.module';
+import { FootageModule } from './footage/footage.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { AgentModule } from './agent/agent.module';
     UploadsModule,
     SchedulerModule,
     AgentModule,
+    FootageModule,
   ],
   providers: [PrismaService],
 })
