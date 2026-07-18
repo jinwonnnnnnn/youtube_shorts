@@ -3,8 +3,8 @@ import sharp from 'sharp';
 import * as fs from 'fs';
 import * as path from 'path';
 
-const W = 1080;
-const H = 1920;
+const W = 540;
+const H = 960;
 
 const THEME: Record<string, { bg1: string; bg2: string; accent: string; emoji: string }> = {
   'AI & Technology': { bg1: '#080820', bg2: '#12124a', accent: '#7c6fff', emoji: '🤖' },

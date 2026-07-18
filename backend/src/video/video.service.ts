@@ -122,21 +122,21 @@ export class VideoService {
   ): Promise<void> {
     const lines: string[] = [];
     let prevEnd = 0;
+    let lastFramePath = frames.length > 0 ? path.resolve(frames[0].framePath) : '';
     const p = (f: string) => path.resolve(f).replace(/'/g, "'\\''");
 
     for (const frame of frames) {
       const effectiveStart = Math.max(frame.start, prevEnd);
       if (effectiveStart >= frame.end - 0.02) continue;
 
-      if (effectiveStart > prevEnd + 0.05 && frames.length > 0) {
-        // gap → 이전 프레임 재사용
-        const lastFrame = lines.length >= 2 ? lines[lines.length - 2].replace("file '", '').replace("'", '') : p(frames[0].framePath);
-        lines.push(`file '${lastFrame}'`);
+      if (effectiveStart > prevEnd + 0.05 && lastFramePath) {
+        lines.push(`file '${lastFramePath.replace(/'/g, "'\\''")}'`);
         lines.push(`duration ${(effectiveStart - prevEnd).toFixed(3)}`);
       }
 
       lines.push(`file '${p(frame.framePath)}'`);
       lines.push(`duration ${(frame.end - effectiveStart).toFixed(3)}`);
+      lastFramePath = path.resolve(frame.framePath);
       prevEnd = frame.end;
     }
 
