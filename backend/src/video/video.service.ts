@@ -98,11 +98,6 @@ export class VideoService {
     const concatListPath = path.join(this.outputDir, `${uploadId}_concat.txt`);
     await this.buildConcatList(frames, concatListPath, audioDuration);
 
-    // 4. FFmpeg 영상 조립
-    this.logger.log('FFmpeg 영상 조립 중...');
-    await this.runFfmpeg(concatListPath, audioPath, outputPath);
-
-    // 5. 임시 파일 정리
     const allTempFiles = [
       srtPath,
       concatListPath,
@@ -110,7 +105,15 @@ export class VideoService {
       ...frames.map((f) => f.framePath),
     ];
     if (footagePath) allTempFiles.push(footagePath);
-    this.cleanup(allTempFiles);
+
+    try {
+      // 4. FFmpeg 영상 조립
+      this.logger.log('FFmpeg 영상 조립 중...');
+      await this.runFfmpeg(concatListPath, audioPath, outputPath);
+    } finally {
+      // 5. 임시 파일 정리 (성공/실패 무관)
+      this.cleanup(allTempFiles);
+    }
 
     return outputPath;
   }
@@ -168,7 +171,6 @@ export class VideoService {
       '-shortest',
       '-pix_fmt', 'yuv420p',
       '-movflags', '+faststart',
-      '-vf', 'scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2',
       path.resolve(outputPath),
     ];
 
