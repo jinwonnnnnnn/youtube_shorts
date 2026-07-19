@@ -120,7 +120,7 @@ export class FootageService {
     return new Promise((resolve, reject) => {
       const proc = spawn('ffmpeg', [
         '-y', '-f', 'concat', '-safe', '0', '-i', listPath,
-        '-vf', 'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920',
+        '-vf', 'scale=540:960:force_original_aspect_ratio=increase,crop=540:960',
         '-an', outputPath,
       ]);
       const stderr: string[] = [];
