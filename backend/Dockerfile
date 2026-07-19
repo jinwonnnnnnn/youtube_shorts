@@ -18,7 +18,14 @@ RUN pnpm build && ls dist/main.js
 # --- runtime ---
 FROM node:20-alpine
 
-RUN apk add --no-cache ffmpeg
+RUN apk add --no-cache ffmpeg fontconfig curl && \
+    mkdir -p /usr/share/fonts/noto-kr && \
+    curl -fL "https://github.com/googlefonts/noto-cjk/raw/main/Sans/SubsetOTF/KR/NotoSansKR-Bold.otf" \
+         -o /usr/share/fonts/noto-kr/NotoSansKR-Bold.otf && \
+    curl -fL "https://github.com/googlefonts/noto-cjk/raw/main/Sans/SubsetOTF/KR/NotoSansKR-Regular.otf" \
+         -o /usr/share/fonts/noto-kr/NotoSansKR-Regular.otf && \
+    fc-cache -f /usr/share/fonts && \
+    apk del curl
 
 WORKDIR /app
 
