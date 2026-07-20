@@ -1,5 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { ConfigService } from '@nestjs/config';
+import * as https from 'https';
+import * as http from 'http';
 import { ContentService, CATEGORIES } from '../content/content.service';
 import { TtsService } from '../tts/tts.service';
 import { VideoService } from '../video/video.service';
@@ -59,6 +62,7 @@ export class SchedulerService {
     private readonly video: VideoService,
     private readonly youtube: YoutubeService,
     private readonly uploads: UploadsService,
+    private readonly config: ConfigService,
   ) {}
 
   // ─── 카테고리별 최적 업로드 시간 (KST → UTC) — 매일 모든 카테고리 업로드 ───
@@ -163,6 +167,7 @@ export class SchedulerService {
       });
 
       this.logger.log(`=== 파이프라인 완료! ${videoUrl} ===`);
+      await this.notifyDiscord(generated.title, generated.category, videoUrl);
       return { success: true, uploadId: upload.id };
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
@@ -172,6 +177,45 @@ export class SchedulerService {
     } finally {
       this.running.delete(lockKey);
     }
+  }
+
+  private async notifyDiscord(title: string, category: string, videoUrl: string): Promise<void> {
+    const webhookUrl = this.config.get<string>('DISCORD_WEBHOOK_URL');
+    if (!webhookUrl) return;
+
+    const categoryEmoji: Record<string, string> = {
+      'AI & Technology': '🤖',
+      'Finance Tips': '💰',
+      'Health & Fitness': '💪',
+      'Life Hacks': '💡',
+      'Quick Facts': '🔥',
+    };
+
+    const payload = JSON.stringify({
+      embeds: [{
+        title: `${categoryEmoji[category] ?? '📹'} 새 쇼츠 업로드 완료!`,
+        description: `**${title}**\n\n[▶️ YouTube에서 보기](${videoUrl})`,
+        color: 0x7c6fff,
+        fields: [
+          { name: '카테고리', value: category, inline: true },
+          { name: '업로드 시각', value: new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }), inline: true },
+        ],
+        footer: { text: 'YouTube Shorts 자동화 봇' },
+      }],
+    });
+
+    await new Promise<void>((resolve) => {
+      const parsed = new URL(webhookUrl);
+      const protocol = parsed.protocol === 'https:' ? https : http;
+      const req = protocol.request(
+        { hostname: parsed.hostname, path: parsed.pathname + parsed.search, method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } },
+        (res) => { res.resume(); res.on('end', resolve); },
+      );
+      req.on('error', (e) => this.logger.warn(`Discord 알림 실패: ${e.message}`));
+      req.write(payload);
+      req.end();
+    });
   }
 
   getStatus() {
