@@ -7,10 +7,51 @@ import { YoutubeService } from '../youtube/youtube.service';
 import { UploadsService } from '../uploads/uploads.service';
 import { UploadStatus } from '@prisma/client';
 
+// ─── 카테고리별 쿠팡 파트너스 링크 ──────────────────────────────────────────
+// 실제 링크: https://partners.coupang.com 에서 발급 후 교체
+const AFFILIATE_LINKS: Record<string, { label: string; url: string }[]> = {
+  'AI & Technology': [
+    { label: '📱 고성능 노트북 최저가', url: 'https://link.coupang.com/a/YOUR_AI_LINK_1' },
+    { label: '⌨️ 기계식 키보드 추천', url: 'https://link.coupang.com/a/YOUR_AI_LINK_2' },
+    { label: '🖥️ 모니터 특가', url: 'https://link.coupang.com/a/YOUR_AI_LINK_3' },
+  ],
+  'Finance Tips': [
+    { label: '📚 재테크 베스트셀러', url: 'https://link.coupang.com/a/YOUR_FIN_LINK_1' },
+    { label: '🗒️ 가계부 추천', url: 'https://link.coupang.com/a/YOUR_FIN_LINK_2' },
+    { label: '💳 체크카드 혜택 비교', url: 'https://link.coupang.com/a/YOUR_FIN_LINK_3' },
+  ],
+  'Health & Fitness': [
+    { label: '💪 홈트 기구 특가', url: 'https://link.coupang.com/a/YOUR_HLT_LINK_1' },
+    { label: '🥗 단백질 보충제 추천', url: 'https://link.coupang.com/a/YOUR_HLT_LINK_2' },
+    { label: '🧘 요가매트 베스트', url: 'https://link.coupang.com/a/YOUR_HLT_LINK_3' },
+  ],
+  'Life Hacks': [
+    { label: '🧹 청소 용품 특가', url: 'https://link.coupang.com/a/YOUR_LH_LINK_1' },
+    { label: '📦 수납 정리함 추천', url: 'https://link.coupang.com/a/YOUR_LH_LINK_2' },
+    { label: '🛒 생활용품 모음전', url: 'https://link.coupang.com/a/YOUR_LH_LINK_3' },
+  ],
+  'Quick Facts': [
+    { label: '📖 지식 교양 베스트셀러', url: 'https://link.coupang.com/a/YOUR_QF_LINK_1' },
+    { label: '🎮 두뇌 트레이닝 게임', url: 'https://link.coupang.com/a/YOUR_QF_LINK_2' },
+    { label: '🎧 집중력 높이는 이어폰', url: 'https://link.coupang.com/a/YOUR_QF_LINK_3' },
+  ],
+};
+
+const AFFILIATE_DISCLAIMER =
+  '이 영상의 링크는 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.';
+
+function buildAffiliateBlock(category: string): string {
+  const links = AFFILIATE_LINKS[category];
+  if (!links?.length) return '';
+  const lines = links.map((l) => `${l.label} → ${l.url}`).join('\n');
+  return `\n\n🛒 이 영상과 관련된 추천 상품\n${lines}\n\n${AFFILIATE_DISCLAIMER}`;
+}
+
 @Injectable()
 export class SchedulerService {
   private readonly logger = new Logger(SchedulerService.name);
-  private isRunning = false;
+  // 카테고리별 실행 잠금 (동시 실행 방지)
+  private readonly running = new Set<string>();
 
   constructor(
     private readonly content: ContentService,
@@ -20,59 +61,36 @@ export class SchedulerService {
     private readonly uploads: UploadsService,
   ) {}
 
-  // ─── 카테고리별 최적 업로드 시간 (KST → UTC 변환) ───────────────────
+  // ─── 카테고리별 최적 업로드 시간 (KST → UTC) — 매일 모든 카테고리 업로드 ───
 
-  // AI & Technology: 퇴근 후 19:00 KST = 10:00 UTC
-  @Cron('0 10 * * *', { timeZone: 'UTC' })
-  async uploadAiTech() {
-    await this.runIfTodaysCategory('AI & Technology');
-  }
+  @Cron('0 10 * * *', { timeZone: 'UTC' }) // 19:00 KST
+  async uploadAiTech() { await this.runPipeline('AI & Technology'); }
 
-  // Finance Tips: 점심 12:00 KST = 03:00 UTC
-  @Cron('0 3 * * *', { timeZone: 'UTC' })
-  async uploadFinance() {
-    await this.runIfTodaysCategory('Finance Tips');
-  }
+  @Cron('0 3 * * *', { timeZone: 'UTC' }) // 12:00 KST
+  async uploadFinance() { await this.runPipeline('Finance Tips'); }
 
-  // Health & Fitness: 아침 07:00 KST = 22:00 UTC (전날)
-  @Cron('0 22 * * *', { timeZone: 'UTC' })
-  async uploadHealth() {
-    await this.runIfTodaysCategory('Health & Fitness');
-  }
+  @Cron('0 22 * * *', { timeZone: 'UTC' }) // 07:00 KST (다음날)
+  async uploadHealth() { await this.runPipeline('Health & Fitness'); }
 
-  // Life Hacks: 저녁 21:00 KST = 12:00 UTC
-  @Cron('0 12 * * *', { timeZone: 'UTC' })
-  async uploadLifeHacks() {
-    await this.runIfTodaysCategory('Life Hacks');
-  }
+  @Cron('0 12 * * *', { timeZone: 'UTC' }) // 21:00 KST
+  async uploadLifeHacks() { await this.runPipeline('Life Hacks'); }
 
-  // Quick Facts: 늦은 밤 22:00 KST = 13:00 UTC
-  @Cron('0 13 * * *', { timeZone: 'UTC' })
-  async uploadQuickFacts() {
-    await this.runIfTodaysCategory('Quick Facts');
-  }
-
-  // ─── 오늘 카테고리인지 확인 후 실행 ─────────────────────────────────
-
-  private async runIfTodaysCategory(categoryName: string): Promise<void> {
-    const todayCategory = this.content.getTodayCategory();
-    if (todayCategory.name !== categoryName) return;
-
-    this.logger.log(`[스케줄] ${categoryName} 업로드 시간 도달 (타겟: ${todayCategory.targetAge})`);
-    await this.runPipeline(categoryName);
-  }
+  @Cron('0 13 * * *', { timeZone: 'UTC' }) // 22:00 KST
+  async uploadQuickFacts() { await this.runPipeline('Quick Facts'); }
 
   // ─── 파이프라인 실행 ──────────────────────────────────────────────────
 
   async runPipeline(
     categoryOverride?: string,
   ): Promise<{ success: boolean; uploadId?: string; error?: string }> {
-    if (this.isRunning) {
-      return { success: false, error: '파이프라인이 이미 실행 중입니다.' };
+    const lockKey = categoryOverride ?? '__manual__';
+
+    if (this.running.has(lockKey)) {
+      return { success: false, error: `이미 실행 중: ${lockKey}` };
     }
 
-    this.isRunning = true;
-    this.logger.log('=== YouTube Shorts 파이프라인 시작 ===');
+    this.running.add(lockKey);
+    this.logger.log(`=== YouTube Shorts 파이프라인 시작 [${lockKey}] ===`);
 
     let upload = await this.uploads.create({
       title: '',
@@ -84,7 +102,7 @@ export class SchedulerService {
     });
 
     try {
-      // 1단계: Claude API 콘텐츠 생성 (최근 제목 중복 방지 + 트렌딩 참고)
+      // 1단계: Claude API 콘텐츠 생성
       this.logger.log('[1/4] Claude API - 콘텐츠 생성 중...');
       const [recentUploads, trendingTitles] = await Promise.all([
         this.uploads.findAll({ take: 10 }),
@@ -98,9 +116,13 @@ export class SchedulerService {
         .map((u) => u.title);
       const generated = await this.content.generateContent(categoryOverride, recentTitles, trendingTitles);
 
+      // 카테고리 맞는 쿠팡 어필리에이트 블록 추가
+      const affiliateBlock = buildAffiliateBlock(generated.category);
+      const fullDescription = generated.description + affiliateBlock;
+
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.SCRIPT_GENERATED, {
         title: generated.title,
-        description: generated.description,
+        description: fullDescription,
         script: generated.script,
         tags: generated.tags,
       });
@@ -108,7 +130,6 @@ export class SchedulerService {
       // 2단계: Google TTS 음성 합성
       this.logger.log('[2/4] Google TTS - 음성 합성 중...');
       const audioPath = await this.tts.synthesize(generated.script, upload.id);
-
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.AUDIO_GENERATED, { audioPath });
 
       // 3단계: FFmpeg 영상 조립
@@ -121,7 +142,6 @@ export class SchedulerService {
         uploadId: upload.id,
         pexelsQuery: generated.pexelsQuery,
       });
-
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.VIDEO_ASSEMBLED, { videoPath });
 
       // 4단계: YouTube 업로드
@@ -131,7 +151,7 @@ export class SchedulerService {
       const { videoId, videoUrl } = await this.youtube.upload({
         videoPath,
         title: generated.title,
-        description: generated.description,
+        description: fullDescription,
         tags: generated.tags,
         category: generated.category,
       });
@@ -150,17 +170,17 @@ export class SchedulerService {
       await this.uploads.updateStatus(upload.id, UploadStatus.FAILED, { errorMessage: error });
       return { success: false, uploadId: upload.id, error };
     } finally {
-      this.isRunning = false;
+      this.running.delete(lockKey);
     }
   }
 
   getStatus() {
     const todayCategory = this.content.getTodayCategory();
     return {
-      isRunning: this.isRunning,
+      isRunning: this.running.size > 0,
+      runningCategories: [...this.running],
       todayCategory: todayCategory.name,
-      targetAge: todayCategory.targetAge,
-      uploadHour: `${todayCategory.uploadHour}:00 KST`,
+      dailyUploads: 5,
       schedule: CATEGORIES.map((c) => ({
         category: c.name,
         targetAge: c.targetAge,
