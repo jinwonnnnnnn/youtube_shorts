@@ -14,29 +14,19 @@ import { UploadStatus } from '@prisma/client';
 // 실제 링크: https://partners.coupang.com 에서 발급 후 교체
 const AFFILIATE_LINKS: Record<string, { label: string; url: string }[]> = {
   'AI & Technology': [
-    { label: '📱 고성능 노트북 최저가', url: 'https://link.coupang.com/a/YOUR_AI_LINK_1' },
-    { label: '⌨️ 기계식 키보드 추천', url: 'https://link.coupang.com/a/YOUR_AI_LINK_2' },
-    { label: '🖥️ 모니터 특가', url: 'https://link.coupang.com/a/YOUR_AI_LINK_3' },
+    { label: '⌨️ 무선 키보드 추천', url: 'https://link.coupang.com/a/fxZarLR4Gi' },
   ],
   'Finance Tips': [
-    { label: '📚 재테크 베스트셀러', url: 'https://link.coupang.com/a/YOUR_FIN_LINK_1' },
-    { label: '🗒️ 가계부 추천', url: 'https://link.coupang.com/a/YOUR_FIN_LINK_2' },
-    { label: '💳 체크카드 혜택 비교', url: 'https://link.coupang.com/a/YOUR_FIN_LINK_3' },
+    { label: '📖 돈의 심리학', url: 'https://link.coupang.com/a/fxZb3lYIVw' },
   ],
   'Health & Fitness': [
-    { label: '💪 홈트 기구 특가', url: 'https://link.coupang.com/a/YOUR_HLT_LINK_1' },
-    { label: '🥗 단백질 보충제 추천', url: 'https://link.coupang.com/a/YOUR_HLT_LINK_2' },
-    { label: '🧘 요가매트 베스트', url: 'https://link.coupang.com/a/YOUR_HLT_LINK_3' },
+    { label: '💪 단백질 보충제 추천', url: 'https://link.coupang.com/a/fxZeuj5WVw' },
   ],
   'Life Hacks': [
-    { label: '🧹 청소 용품 특가', url: 'https://link.coupang.com/a/YOUR_LH_LINK_1' },
-    { label: '📦 수납 정리함 추천', url: 'https://link.coupang.com/a/YOUR_LH_LINK_2' },
-    { label: '🛒 생활용품 모음전', url: 'https://link.coupang.com/a/YOUR_LH_LINK_3' },
+    { label: '🗂️ 케이블 정리 추천', url: 'https://link.coupang.com/a/fxZhSILiHQ' },
   ],
   'Quick Facts': [
-    { label: '📖 지식 교양 베스트셀러', url: 'https://link.coupang.com/a/YOUR_QF_LINK_1' },
-    { label: '🎮 두뇌 트레이닝 게임', url: 'https://link.coupang.com/a/YOUR_QF_LINK_2' },
-    { label: '🎧 집중력 높이는 이어폰', url: 'https://link.coupang.com/a/YOUR_QF_LINK_3' },
+    { label: '📚 생각에 관한 생각', url: 'https://link.coupang.com/a/fxZl9ttipg' },
   ],
 };
 
