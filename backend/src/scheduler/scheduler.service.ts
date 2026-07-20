@@ -9,6 +9,8 @@ import { VideoService } from '../video/video.service';
 import { YoutubeService } from '../youtube/youtube.service';
 import { UploadsService } from '../uploads/uploads.service';
 import { AgentEventsGateway } from '../agent-events/agent-events.gateway';
+import { TrendsService } from '../trends/trends.service';
+import { ThumbnailService } from '../thumbnail/thumbnail.service';
 import { UploadStatus } from '@prisma/client';
 
 // ─── 카테고리별 쿠팡 파트너스 링크 ──────────────────────────────────────────
@@ -55,6 +57,8 @@ export class SchedulerService {
     private readonly uploads: UploadsService,
     private readonly config: ConfigService,
     private readonly agentEvents: AgentEventsGateway,
+    private readonly trends: TrendsService,
+    private readonly thumbnail: ThumbnailService,
   ) {}
 
   // ─── 카테고리별 최적 업로드 시간 (KST → UTC) — 매일 모든 카테고리 업로드 ───
@@ -99,20 +103,20 @@ export class SchedulerService {
 
     try {
       // ── 컨텐츠발굴자 에이전트 ──
-      this.agentEvents.emit('content', 'working', '트렌딩 분석 중...', { category: lockKey });
-      this.logger.log('[1/4] Claude API - 콘텐츠 생성 중...');
-      const [recentUploads, trendingTitles] = await Promise.all([
+      this.agentEvents.emit('content', 'working', 'Google 트렌딩 분석 중...', { category: lockKey });
+      this.logger.log('[1/4] 트렌딩 분석 + Claude 콘텐츠 생성 중...');
+      const [recentUploads, googleTrends] = await Promise.all([
         this.uploads.findAll({ take: 10 }),
-        this.youtube.getTrending().catch(() => [] as string[]),
+        this.trends.getKoreanTrending(),
       ]);
-      if (trendingTitles.length > 0) {
-        this.agentEvents.emit('content', 'working', `트렌딩 ${trendingTitles.length}개 발견! 주제 선정 중...`, { category: lockKey });
+      if (googleTrends.length > 0) {
+        this.agentEvents.emit('content', 'working', `Google Trends ${googleTrends.length}개 발견! 주제 선정 중...`, { category: lockKey });
       }
       const recentTitles = recentUploads
         .filter((u) => u.status === 'PUBLISHED' && u.title)
         .map((u) => u.title);
-      this.agentEvents.emit('content', 'working', 'Claude에게 스크립트 요청 중...', { category: lockKey });
-      const generated = await this.content.generateContent(categoryOverride, recentTitles, trendingTitles);
+      this.agentEvents.emit('content', 'working', 'Claude가 트렌딩 분석 후 콘텐츠 생성 중...', { category: lockKey });
+      const generated = await this.content.generateContent(categoryOverride, recentTitles, googleTrends);
       this.agentEvents.emit('content', 'done', `완료! "${generated.title}"`, { category: generated.category, result: generated.title });
 
       // 카테고리 맞는 쿠팡 어필리에이트 블록 추가
@@ -164,7 +168,16 @@ export class SchedulerService {
         uploadedAt: new Date(),
       });
 
-      this.agentEvents.emit('monetization', 'done', `업로드 완료! 수익화 링크 활성화`, { category: generated.category, result: videoUrl });
+      // 썸네일 생성 + 업로드 (실패해도 파이프라인 중단 안 함)
+      this.agentEvents.emit('monetization', 'working', '썸네일 생성 중...', { category: generated.category });
+      try {
+        const thumbPath = await this.thumbnail.generate(generated.title, generated.category, upload.id);
+        await this.youtube.setThumbnail(videoId, thumbPath);
+        this.agentEvents.emit('monetization', 'done', `완료! 썸네일 + 수익화 링크 활성화`, { category: generated.category, result: videoUrl });
+      } catch (thumbErr) {
+        this.logger.warn(`썸네일 처리 실패 (무시): ${thumbErr instanceof Error ? thumbErr.message : String(thumbErr)}`);
+        this.agentEvents.emit('monetization', 'done', `업로드 완료! (썸네일 설정 실패)`, { category: generated.category, result: videoUrl });
+      }
       this.agentEvents.idle('content');
       this.agentEvents.idle('production');
 

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { google, youtube_v3 } from 'googleapis';
 import * as fs from 'fs';
+import * as path from 'path';
 
 export interface UploadOptions {
   videoPath: string;
@@ -97,6 +98,21 @@ export class YoutubeService {
     } catch (err) {
       this.logger.warn(`트렌딩 조회 실패: ${err instanceof Error ? err.message : String(err)}`);
       return [];
+    }
+  }
+
+  async setThumbnail(videoId: string, thumbnailPath: string): Promise<void> {
+    try {
+      await this.youtube.thumbnails.set({
+        videoId,
+        media: {
+          mimeType: path.extname(thumbnailPath).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg',
+          body: fs.createReadStream(thumbnailPath),
+        },
+      });
+      this.logger.log(`썸네일 설정 완료: ${videoId}`);
+    } catch (err) {
+      this.logger.warn(`썸네일 설정 실패 (채널 미인증 가능): ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 

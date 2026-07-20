@@ -11,6 +11,8 @@ import { SchedulerModule } from './scheduler/scheduler.module';
 import { AgentModule } from './agent/agent.module';
 import { FootageModule } from './footage/footage.module';
 import { AgentEventsModule } from './agent-events/agent-events.module';
+import { TrendsModule } from './trends/trends.module';
+import { ThumbnailModule } from './thumbnail/thumbnail.module';
 
 @Module({
   imports: [
@@ -25,6 +27,8 @@ import { AgentEventsModule } from './agent-events/agent-events.module';
     AgentModule,
     FootageModule,
     AgentEventsModule,
+    TrendsModule,
+    ThumbnailModule,
   ],
   providers: [PrismaService],
 })

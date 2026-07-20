@@ -186,62 +186,80 @@ export class ContentService {
   async generateContent(
     categoryOverride?: string,
     recentTitles: string[] = [],
-    trendingTitles: string[] = [],
+    googleTrends: string[] = [],
   ): Promise<GeneratedContent> {
-    const category = categoryOverride
-      ? (CATEGORIES.find((c) => c.name === categoryOverride) ?? this.getTodayCategory())
-      : this.getTodayCategory();
+    const categoryNames = CATEGORIES.map((c) => c.name).join(', ');
+    const avoidList = recentTitles.length > 0
+      ? `\n⚠️ 최근 업로드와 겹치지 말 것:\n${recentTitles.slice(0, 8).map((t) => `- ${t}`).join('\n')}`
+      : '';
 
-    const subTopic = this.pickSubTopic(category, recentTitles);
-    this.logger.log(`콘텐츠 생성: [${category.name}] 주제: ${subTopic}`);
+    // 트렌딩이 있으면 Claude가 카테고리+주제 직접 결정, 없으면 기존 방식 폴백
+    const useTrending = googleTrends.length > 0 && !categoryOverride;
 
-    const avoidList =
-      recentTitles.length > 0
-        ? `\n\n⚠️ 아래 주제와 겹치면 절대 안 됨 (최근 업로드):\n${recentTitles.slice(0, 8).map((t) => `- ${t}`).join('\n')}`
-        : '';
+    let prompt: string;
+    if (useTrending) {
+      this.logger.log(`트렌딩 기반 콘텐츠 생성 (${googleTrends.length}개 트렌드)`);
+      prompt = `당신은 조회수 높은 유튜브 쇼츠 콘텐츠 전문 크리에이터입니다.
 
-    const trendingHint =
-      trendingTitles.length > 0
-        ? `\n\n🔥 오늘 유튜브 한국 트렌딩 TOP (참고만 할 것, 직접 언급하지 말 것):\n${trendingTitles.slice(0, 5).map((t, i) => `${i + 1}. ${t}`).join('\n')}\n위 트렌딩에서 영감을 받되, 카테고리(${category.name})에 맞는 주제로 변환해서 생성하세요.`
-        : '';
+🔥 오늘 한국 Google 트렌딩 검색어 TOP:
+${googleTrends.slice(0, 20).map((t, i) => `${i + 1}. ${t}`).join('\n')}
+
+사용 가능한 카테고리: ${categoryNames}
+${avoidList}
+
+위 트렌딩을 분석해서:
+1. 가장 클릭률 높을 트렌딩 토픽을 골라
+2. 어울리는 카테고리를 선택해
+3. 해당 주제로 쇼츠 콘텐츠를 만들어
+
+JSON만 응답 (다른 텍스트 없이):
+{
+  "category": "카테고리명 (${categoryNames} 중 하나)",
+  "title": "클릭 유도 제목 (최대 70자, 숫자/감탄사, #Shorts 포함)",
+  "description": "영상 설명 (300~500자, 해시태그 7개 이상, #Shorts #쇼츠 필수)",
+  "script": "45~55초 나레이션 (구어체, 아래 조건 필수)",
+  "tags": ["태그1", "태그2", "태그3", "태그4", "태그5", "Shorts", "쇼츠"],
+  "pexelsQuery": "3-5 English keywords for Pexels (matching the topic)"
+}
+
+스크립트 필수:
+- 첫 문장: 충격/질문/반전으로 즉시 시선 잡기
+- 구체적 숫자/데이터 2개 이상
+- 마지막: "좋아요와 구독 부탁드려요!"
+- 문장 짧고 끊어서 (15자 이내)`;
+    } else {
+      const category = categoryOverride
+        ? (CATEGORIES.find((c) => c.name === categoryOverride) ?? this.getTodayCategory())
+        : this.getTodayCategory();
+      const subTopic = this.pickSubTopic(category, recentTitles);
+      this.logger.log(`폴백 콘텐츠 생성: [${category.name}] ${subTopic}`);
+      prompt = `당신은 조회수 높은 유튜브 쇼츠 크리에이터입니다.
+카테고리: ${category.name} / 주제: ${subTopic}
+${avoidList}
+
+JSON만 응답:
+{
+  "category": "${category.name}",
+  "title": "클릭 유도 제목 (최대 70자, #Shorts 포함)",
+  "description": "영상 설명 (300~500자, 해시태그 7개+, #Shorts #쇼츠 필수)",
+  "script": "45~55초 나레이션 (구어체, 숫자 2개+, 마지막 '좋아요와 구독 부탁드려요!')",
+  "tags": ["태그1","태그2","태그3","태그4","태그5","Shorts","쇼츠"],
+  "pexelsQuery": "3-5 English Pexels search keywords"
+}`;
+    }
 
     const message = await this.client.messages.create({
       model: 'claude-sonnet-4-6',
-      max_tokens: 1200,
-      messages: [
-        {
-          role: 'user',
-          content: `당신은 조회수 높은 유튜브 쇼츠 콘텐츠 전문 크리에이터입니다.
-
-카테고리: ${category.name}
-이번 영상 주제: **${subTopic}**
-타겟 시청자: ${category.targetAge}
-${avoidList}${trendingHint}
-
-아래 JSON 형식으로만 응답하세요 (다른 텍스트 없이 JSON만):
-{
-  "title": "클릭 유도하는 제목 (최대 70자, 숫자/감탄사 활용, #Shorts 포함)",
-  "description": "영상 설명 (300~500자, 해시태그 7개 이상, #Shorts #쇼츠 필수)",
-  "script": "45~55초 분량 나레이션 (${category.targetAge} 구어체, 아래 조건 필수 준수)",
-  "tags": ["태그1", "태그2", "태그3", "태그4", "태그5", "Shorts", "쇼츠"],
-  "pexelsQuery": "3-5 English keywords for Pexels video search matching the video topic (e.g. technology computer ai robot)"
-}
-
-스크립트 필수 조건:
-- 첫 문장: 충격/질문/반전으로 시청자 시선 즉시 잡기 (예: "잠깐, 이거 모르면 손해입니다")
-- 구체적인 숫자와 데이터 최소 2개 이상 포함
-- 단계별 설명 시 "첫째/둘째/셋째" 명확히 구분
-- 마지막 문장: "좋아요와 구독 부탁드려요!"로 마무리
-- 문장은 짧고 끊어서 (한 문장 = 15자 이내 권장)`,
-        },
-      ],
+      max_tokens: 1400,
+      messages: [{ role: 'user', content: prompt }],
     });
 
     const text = message.content[0].type === 'text' ? message.content[0].text : '';
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) throw new Error(`Claude 응답 파싱 실패: ${text.slice(0, 200)}`);
 
-    const parsed = JSON.parse(jsonMatch[0]) as Omit<GeneratedContent, 'category'>;
-    return { ...parsed, pexelsQuery: parsed.pexelsQuery ?? category.name.toLowerCase(), category: category.name };
+    const parsed = JSON.parse(jsonMatch[0]) as GeneratedContent;
+    const validCategory = CATEGORIES.find((c) => c.name === parsed.category)?.name ?? this.getTodayCategory().name;
+    return { ...parsed, category: validCategory, pexelsQuery: parsed.pexelsQuery ?? validCategory.toLowerCase() };
   }
 }
