@@ -8,6 +8,7 @@ import { TtsService } from '../tts/tts.service';
 import { VideoService } from '../video/video.service';
 import { YoutubeService } from '../youtube/youtube.service';
 import { UploadsService } from '../uploads/uploads.service';
+import { AgentEventsGateway } from '../agent-events/agent-events.gateway';
 import { UploadStatus } from '@prisma/client';
 
 // ─── 카테고리별 쿠팡 파트너스 링크 ──────────────────────────────────────────
@@ -53,6 +54,7 @@ export class SchedulerService {
     private readonly youtube: YoutubeService,
     private readonly uploads: UploadsService,
     private readonly config: ConfigService,
+    private readonly agentEvents: AgentEventsGateway,
   ) {}
 
   // ─── 카테고리별 최적 업로드 시간 (KST → UTC) — 매일 모든 카테고리 업로드 ───
@@ -96,19 +98,22 @@ export class SchedulerService {
     });
 
     try {
-      // 1단계: Claude API 콘텐츠 생성
+      // ── 컨텐츠발굴자 에이전트 ──
+      this.agentEvents.emit('content', 'working', '트렌딩 분석 중...', { category: lockKey });
       this.logger.log('[1/4] Claude API - 콘텐츠 생성 중...');
       const [recentUploads, trendingTitles] = await Promise.all([
         this.uploads.findAll({ take: 10 }),
         this.youtube.getTrending().catch(() => [] as string[]),
       ]);
       if (trendingTitles.length > 0) {
-        this.logger.log(`트렌딩 ${trendingTitles.length}개 참고: ${trendingTitles.slice(0, 3).join(' / ')}`);
+        this.agentEvents.emit('content', 'working', `트렌딩 ${trendingTitles.length}개 발견! 주제 선정 중...`, { category: lockKey });
       }
       const recentTitles = recentUploads
         .filter((u) => u.status === 'PUBLISHED' && u.title)
         .map((u) => u.title);
+      this.agentEvents.emit('content', 'working', 'Claude에게 스크립트 요청 중...', { category: lockKey });
       const generated = await this.content.generateContent(categoryOverride, recentTitles, trendingTitles);
+      this.agentEvents.emit('content', 'done', `완료! "${generated.title}"`, { category: generated.category, result: generated.title });
 
       // 카테고리 맞는 쿠팡 어필리에이트 블록 추가
       const affiliateBlock = buildAffiliateBlock(generated.category);
@@ -121,12 +126,13 @@ export class SchedulerService {
         tags: generated.tags,
       });
 
-      // 2단계: Google TTS 음성 합성
-      this.logger.log('[2/4] Google TTS - 음성 합성 중...');
+      // ── 영상제작자 에이전트 ──
+      this.agentEvents.emit('production', 'working', '음성 합성 시작...', { category: generated.category });
+      this.logger.log('[2/4] Edge TTS - 음성 합성 중...');
       const audioPath = await this.tts.synthesize(generated.script, upload.id);
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.AUDIO_GENERATED, { audioPath });
+      this.agentEvents.emit('production', 'working', 'Pexels 영상 소재 검색 중...', { category: generated.category });
 
-      // 3단계: FFmpeg 영상 조립
       this.logger.log('[3/4] FFmpeg - 영상 조립 중...');
       const videoPath = await this.video.assemble({
         audioPath,
@@ -137,8 +143,10 @@ export class SchedulerService {
         pexelsQuery: generated.pexelsQuery,
       });
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.VIDEO_ASSEMBLED, { videoPath });
+      this.agentEvents.emit('production', 'done', '영상 조립 완료! YouTube 업로드 중...', { category: generated.category });
 
-      // 4단계: YouTube 업로드
+      // ── 수익화연구자 에이전트 ──
+      this.agentEvents.emit('monetization', 'working', `쿠팡 링크 삽입 중 [${generated.category}]...`, { category: generated.category });
       this.logger.log('[4/4] YouTube - 업로드 중...');
       await this.uploads.updateStatus(upload.id, UploadStatus.UPLOADING);
 
@@ -155,6 +163,10 @@ export class SchedulerService {
         youtubeUrl: videoUrl,
         uploadedAt: new Date(),
       });
+
+      this.agentEvents.emit('monetization', 'done', `업로드 완료! 수익화 링크 활성화`, { category: generated.category, result: videoUrl });
+      this.agentEvents.idle('content');
+      this.agentEvents.idle('production');
 
       this.logger.log(`=== 파이프라인 완료! ${videoUrl} ===`);
       await this.notifyDiscord(generated.title, generated.category, videoUrl);

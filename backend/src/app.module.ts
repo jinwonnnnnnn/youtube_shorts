@@ -10,6 +10,7 @@ import { UploadsModule } from './uploads/uploads.module';
 import { SchedulerModule } from './scheduler/scheduler.module';
 import { AgentModule } from './agent/agent.module';
 import { FootageModule } from './footage/footage.module';
+import { AgentEventsModule } from './agent-events/agent-events.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { FootageModule } from './footage/footage.module';
     SchedulerModule,
     AgentModule,
     FootageModule,
+    AgentEventsModule,
   ],
   providers: [PrismaService],
 })
