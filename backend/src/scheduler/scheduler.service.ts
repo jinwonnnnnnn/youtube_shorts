@@ -17,19 +17,29 @@ import { UploadStatus } from '@prisma/client';
 // 실제 링크: https://partners.coupang.com 에서 발급 후 교체
 const AFFILIATE_LINKS: Record<string, { label: string; url: string }[]> = {
   'AI & Technology': [
-    { label: '⌨️ 무선 키보드 추천', url: 'https://link.coupang.com/a/fxZarLR4Gi' },
+    { label: '📘 ChatGPT 활용법 책', url: 'https://link.coupang.com/a/fx3hG5OPCe' },
+    { label: '🎧 노이즈캔슬링 이어폰', url: 'https://link.coupang.com/a/fx3iSvSCgS' },
+    { label: '🖥️ 듀얼모니터', url: 'https://link.coupang.com/a/fx3klGZKVg' },
   ],
   'Finance Tips': [
-    { label: '📖 돈의 심리학', url: 'https://link.coupang.com/a/fxZb3lYIVw' },
+    { label: '📗 부의 추월차선', url: 'https://link.coupang.com/a/fx3lDBFEnk' },
+    { label: '📙 돈의 심리학', url: 'https://link.coupang.com/a/fx3mHQ5Kns' },
+    { label: '📒 가계부', url: 'https://link.coupang.com/a/fx3nMfkjS0' },
   ],
   'Health & Fitness': [
-    { label: '💪 단백질 보충제 추천', url: 'https://link.coupang.com/a/fxZeuj5WVw' },
+    { label: '🧘 요가매트', url: 'https://link.coupang.com/a/fx3r51q0xU' },
+    { label: '🔵 폼롤러', url: 'https://link.coupang.com/a/fx3tuj2an6' },
+    { label: '💪 운동밴드', url: 'https://link.coupang.com/a/fx3uZPxwSi' },
   ],
   'Life Hacks': [
-    { label: '🗂️ 케이블 정리 추천', url: 'https://link.coupang.com/a/fxZhSILiHQ' },
+    { label: '🗂️ 케이블 정리함', url: 'https://link.coupang.com/a/fx3pei7AvA' },
+    { label: '🧺 수납 바구니', url: 'https://link.coupang.com/a/fx3qy6FBIW' },
+    { label: '🔌 멀티탭', url: 'https://link.coupang.com/a/fx3wsSZu0W' },
   ],
   'Quick Facts': [
-    { label: '📚 생각에 관한 생각', url: 'https://link.coupang.com/a/fxZl9ttipg' },
+    { label: '📘 넛지', url: 'https://link.coupang.com/a/fx3xHcluWO' },
+    { label: '📗 사피엔스', url: 'https://link.coupang.com/a/fx3yGjZCHA' },
+    { label: '📙 생각에 관한 생각', url: 'https://link.coupang.com/a/fx3zOtfXwG' },
   ],
 };
 
@@ -39,8 +49,8 @@ const AFFILIATE_DISCLAIMER =
 function buildAffiliateBlock(category: string): string {
   const links = AFFILIATE_LINKS[category];
   if (!links?.length) return '';
-  const lines = links.map((l) => `${l.label} → ${l.url}`).join('\n');
-  return `\n\n🛒 이 영상과 관련된 추천 상품\n${lines}\n\n${AFFILIATE_DISCLAIMER}`;
+  const lines = links.map((l) => `${l.label}\n${l.url}`).join('\n\n');
+  return `\n\n━━━━━━━━━━━━━━━━━━━━\n🛒 이 영상 관련 추천 상품\n━━━━━━━━━━━━━━━━━━━━\n${lines}\n\n${AFFILIATE_DISCLAIMER}`;
 }
 
 @Injectable()
