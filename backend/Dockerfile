@@ -18,7 +18,8 @@ RUN pnpm build && ls dist/main.js
 # --- runtime ---
 FROM node:20-alpine
 
-RUN apk add --no-cache ffmpeg fontconfig curl && \
+RUN apk add --no-cache ffmpeg fontconfig curl python3 py3-pip && \
+    pip3 install --break-system-packages --no-cache-dir edge-tts && \
     mkdir -p /usr/share/fonts/noto-kr && \
     curl -fL "https://github.com/googlefonts/noto-cjk/raw/main/Sans/SubsetOTF/KR/NotoSansKR-Bold.otf" \
          -o /usr/share/fonts/noto-kr/NotoSansKR-Bold.otf && \
