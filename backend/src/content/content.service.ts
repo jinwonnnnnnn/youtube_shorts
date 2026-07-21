@@ -226,7 +226,8 @@ JSON만 응답 (다른 텍스트 없이):
 - 첫 문장: 충격/질문/반전으로 즉시 시선 잡기
 - 구체적 숫자/데이터 2개 이상
 - 마지막: "좋아요와 구독 부탁드려요!"
-- 문장 짧고 끊어서 (15자 이내)`;
+- 문장 짧고 끊어서 (15자 이내)
+- 절대 금지: 번호(1. 2. 3.) 또는 (첫째, 둘째, 셋째) 같은 번호 매기기 사용 금지. 자연스러운 구어체 문장으로만.`;
     } else {
       const category = categoryOverride
         ? (CATEGORIES.find((c) => c.name === categoryOverride) ?? this.getTodayCategory())
@@ -242,7 +243,7 @@ JSON만 응답:
   "category": "${category.name}",
   "title": "클릭 유도 제목 (최대 70자, #Shorts 포함)",
   "description": "영상 설명 (300~500자, 해시태그 7개+, #Shorts #쇼츠 필수)",
-  "script": "45~55초 나레이션 (구어체, 숫자 2개+, 마지막 '좋아요와 구독 부탁드려요!')",
+  "script": "45~55초 나레이션 (구어체, 숫자 2개+, 번호매기기 절대 금지, 마지막 '좋아요와 구독 부탁드려요!')",
   "tags": ["태그1","태그2","태그3","태그4","태그5","Shorts","쇼츠"],
   "pexelsQuery": "3-5 English Pexels search keywords"
 }`;

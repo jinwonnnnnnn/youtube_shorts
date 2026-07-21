@@ -191,35 +191,51 @@ export class VideoService {
     });
   }
 
-  private parseVttToChunks(vttContent: string, chunkSize = 3): { text: string; start: number; end: number }[] {
+  private parseVttToChunks(vttContent: string, maxChars = 16): { text: string; start: number; end: number }[] {
     const toSec = (t: string): number => {
       const parts = t.trim().split(':');
       if (parts.length === 3) return +parts[0] * 3600 + +parts[1] * 60 + parseFloat(parts[2]);
       return +parts[0] * 60 + parseFloat(parts[1]);
     };
 
-    const wordCues = vttContent
-      .replace(/^WEBVTT[^\n]*\n?/, '')
+    // VTT 큐 파싱 — 큐 ID(숫자/문자열)는 무조건 제외, timestamp 이후 텍스트만 추출
+    const cues = vttContent
+      .replace(/^WEBVTT[^\n]*/m, '')
       .trim()
       .split(/\n\n+/)
       .flatMap((block) => {
-        const lines = block.trim().split('\n').filter((l) => l.trim());
-        const timeLine = lines.find((l) => l.includes('-->'));
-        if (!timeLine) return [];
-        const [startStr, endStr] = timeLine.split(' --> ');
-        const text = lines.filter((l) => !l.includes('-->')).join(' ').trim();
+        const lines = block.trim().split(/\r?\n/).filter((l) => l.trim());
+        const timeIdx = lines.findIndex((l) => l.includes('-->'));
+        if (timeIdx === -1) return [];
+        const [startStr, endStr] = lines[timeIdx].split(' --> ');
+        const text = lines.slice(timeIdx + 1).join(' ').trim(); // timestamp 이후만
         if (!text) return [];
         return [{ start: toSec(startStr), end: toSec(endStr), text }];
       });
 
+    // 각 큐 텍스트를 maxChars 기준으로 세분화 (단어/문장 단위 VTT 모두 처리)
     const chunks: { text: string; start: number; end: number }[] = [];
-    for (let i = 0; i < wordCues.length; i += chunkSize) {
-      const group = wordCues.slice(i, i + chunkSize);
-      if (!group.length) continue;
-      chunks.push({
-        text: group.map((c) => c.text).join(' '),
-        start: group[0].start,
-        end: group[group.length - 1].end,
+    for (const cue of cues) {
+      const words = cue.text.split(/\s+/).filter(Boolean);
+      const subGroups: string[] = [];
+      let cur = '';
+      for (const w of words) {
+        if (cur && (cur + w).length > maxChars) {
+          subGroups.push(cur.trim());
+          cur = w + ' ';
+        } else {
+          cur += w + ' ';
+        }
+      }
+      if (cur.trim()) subGroups.push(cur.trim());
+
+      const step = (cue.end - cue.start) / subGroups.length;
+      subGroups.forEach((text, i) => {
+        chunks.push({
+          text,
+          start: cue.start + i * step,
+          end: cue.start + (i + 1) * step,
+        });
       });
     }
     return chunks;
