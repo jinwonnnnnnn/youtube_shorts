@@ -191,7 +191,7 @@ export class VideoService {
     });
   }
 
-  private parseVttToChunks(vttContent: string, chunkSize = 5): { text: string; start: number; end: number }[] {
+  private parseVttToChunks(vttContent: string, chunkSize = 3): { text: string; start: number; end: number }[] {
     const toSec = (t: string): number => {
       const parts = t.trim().split(':');
       if (parts.length === 3) return +parts[0] * 3600 + +parts[1] * 60 + parseFloat(parts[2]);

@@ -139,7 +139,7 @@ export class ImageService {
   ): Promise<string> {
     const theme = THEME[category] ?? { accent: '#ffffff', emoji: '✨', bg1: '#000', bg2: '#000' };
     const progressWidth = Math.round(W * Math.min(progress, 1));
-    const lines = this.wrapLine(subtitleText, 18);
+    const lines = this.wrapLine(subtitleText, 12);
     const lineH = px(90);
     const boxH = lines.length * lineH + px(50);
     const boxMargin = px(30);
