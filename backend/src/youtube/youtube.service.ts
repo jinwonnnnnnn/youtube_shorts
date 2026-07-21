@@ -86,6 +86,29 @@ export class YoutubeService {
     return { videoId, videoUrl };
   }
 
+  async getChannelVideoTitles(maxResults = 50): Promise<string[]> {
+    try {
+      const channelRes = await this.youtube.channels.list({
+        part: ['contentDetails'],
+        mine: true,
+      });
+      const uploadsPlaylistId = channelRes.data.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+      if (!uploadsPlaylistId) return [];
+
+      const res = await this.youtube.playlistItems.list({
+        part: ['snippet'],
+        playlistId: uploadsPlaylistId,
+        maxResults,
+      });
+      return (res.data.items ?? [])
+        .map((item) => item.snippet?.title ?? '')
+        .filter(Boolean);
+    } catch (err) {
+      this.logger.warn(`채널 영상 목록 조회 실패: ${err instanceof Error ? err.message : String(err)}`);
+      return [];
+    }
+  }
+
   async getTrending(): Promise<string[]> {
     try {
       const res = await this.youtube.videos.list({

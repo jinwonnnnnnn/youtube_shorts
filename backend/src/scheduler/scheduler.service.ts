@@ -117,16 +117,21 @@ export class SchedulerService {
       // ── 컨텐츠발굴자 에이전트 ──
       this.agentEvents.emit('content', 'working', 'Google 트렌딩 분석 중...', { category: lockKey });
       this.logger.log('[1/4] 트렌딩 분석 + Claude 콘텐츠 생성 중...');
-      const [recentUploads, googleTrends] = await Promise.all([
+      const [recentUploads, googleTrends, channelTitles] = await Promise.all([
         this.uploads.findAll({ take: 10 }),
         this.trends.getKoreanTrending(),
+        this.youtube.getChannelVideoTitles(50),
       ]);
       if (googleTrends.length > 0) {
         this.agentEvents.emit('content', 'working', `Google Trends ${googleTrends.length}개 발견! 주제 선정 중...`, { category: lockKey });
       }
-      const recentTitles = recentUploads
+      const dbTitles = recentUploads
         .filter((u) => u.status === 'PUBLISHED' && u.title)
         .map((u) => u.title);
+      const recentTitles = [...new Set([...channelTitles, ...dbTitles])];
+      if (channelTitles.length > 0) {
+        this.logger.log(`채널 기존 영상 ${channelTitles.length}개 제목 로드 → 중복 방지`)
+      }
       this.agentEvents.emit('content', 'working', 'Claude가 트렌딩 분석 후 콘텐츠 생성 중...', { category: lockKey });
       const analyticsHints = this.analytics.getInsight()?.promptHints ?? '';
       const generated = await this.content.generateContent(categoryOverride, recentTitles, googleTrends, analyticsHints);
