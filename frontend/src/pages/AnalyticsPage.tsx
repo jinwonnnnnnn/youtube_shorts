@@ -137,6 +137,28 @@ export function AnalyticsPage() {
           )}
         </div>
 
+        {/* 경쟁 채널 벤치마킹 */}
+        {hasInsight && insight.topCompetitors && insight.topCompetitors.length > 0 && (
+          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 mb-6">
+            <h2 className="text-sm font-semibold text-amber-400 mb-1">🏆 한국 쇼츠 시장 벤치마킹</h2>
+            <p className="text-xs text-zinc-500 mb-3">조회수 상위 경쟁 영상 — 검증된 제목 공식과 주제를 참고해 콘텐츠 전략에 반영</p>
+            <div className="space-y-2">
+              {(insight.topCompetitors as { title: string; views: number; channelTitle: string; category: string }[])
+                .slice(0, 10)
+                .map((v: { title: string; views: number; channelTitle: string; category: string }, i: number) => (
+                <div key={i} className="flex items-start gap-3 py-2 border-b border-zinc-800 last:border-0">
+                  <span className="text-xs text-zinc-600 w-5 shrink-0 pt-0.5">{i + 1}</span>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs text-white line-clamp-1">{v.title}</p>
+                    <p className="text-xs text-zinc-500 mt-0.5">{v.channelTitle} · {v.views.toLocaleString()}회</p>
+                  </div>
+                  <span className="text-xs text-zinc-600 bg-zinc-800 rounded px-1.5 py-0.5 shrink-0">{v.category}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* 영상별 성과 테이블 */}
         {(perfLoading || insightLoading) ? (
           <div className="text-center text-zinc-600 text-sm py-8">로딩 중...</div>

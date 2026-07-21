@@ -101,6 +101,33 @@ export class YoutubeService {
     }
   }
 
+  async searchTopShorts(query: string, maxResults = 10): Promise<{ id: string; title: string; views: number; channelTitle: string }[]> {
+    try {
+      const searchRes = await this.youtube.search.list({
+        part: ['snippet'],
+        q: query,
+        type: ['video'],
+        videoDuration: 'short',
+        regionCode: 'KR',
+        relevanceLanguage: 'ko',
+        order: 'viewCount',
+        maxResults,
+      });
+      const ids = (searchRes.data.items ?? []).map((i) => i.id?.videoId).filter(Boolean) as string[];
+      if (!ids.length) return [];
+      const statsRes = await this.youtube.videos.list({ part: ['statistics', 'snippet'], id: ids });
+      return (statsRes.data.items ?? []).map((v) => ({
+        id: v.id ?? '',
+        title: v.snippet?.title ?? '',
+        views: parseInt(v.statistics?.viewCount ?? '0', 10),
+        channelTitle: v.snippet?.channelTitle ?? '',
+      })).sort((a, b) => b.views - a.views);
+    } catch (err) {
+      this.logger.warn(`쇼츠 검색 실패 (${query}): ${err instanceof Error ? err.message : String(err)}`);
+      return [];
+    }
+  }
+
   async getVideoStats(videoIds: string[]): Promise<Record<string, { views: number; likes: number; comments: number }>> {
     if (!videoIds.length) return {};
     const res = await this.youtube.videos.list({
