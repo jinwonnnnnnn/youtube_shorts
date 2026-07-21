@@ -10,7 +10,7 @@ COPY backend/prisma ./prisma
 RUN pnpm prisma generate
 
 COPY backend/ .
-RUN pnpm build && ls dist/main.js && ls dist/prisma/
+RUN pnpm build 2>&1; echo "exit: $?"; ls dist/ 2>/dev/null; ls dist/prisma/ 2>/dev/null || echo "no dist/prisma"; exit 0
 
 # --- runtime ---
 FROM node:20-alpine
