@@ -187,10 +187,14 @@ export class ContentService {
     categoryOverride?: string,
     recentTitles: string[] = [],
     googleTrends: string[] = [],
+    analyticsHints = '',
   ): Promise<GeneratedContent> {
     const categoryNames = CATEGORIES.map((c) => c.name).join(', ');
     const avoidList = recentTitles.length > 0
       ? `\n⚠️ 최근 업로드와 겹치지 말 것:\n${recentTitles.slice(0, 8).map((t) => `- ${t}`).join('\n')}`
+      : '';
+    const analyticsBlock = analyticsHints
+      ? `\n\n📊 채널 성과 분석 기반 지침 (반드시 반영):\n${analyticsHints}`
       : '';
 
     // 트렌딩이 있으면 Claude가 카테고리+주제 직접 결정, 없으면 기존 방식 폴백
@@ -205,7 +209,7 @@ export class ContentService {
 ${googleTrends.slice(0, 20).map((t, i) => `${i + 1}. ${t}`).join('\n')}
 
 사용 가능한 카테고리: ${categoryNames}
-${avoidList}
+${avoidList}${analyticsBlock}
 
 위 트렌딩을 분석해서:
 1. 가장 클릭률 높을 트렌딩 토픽을 골라
@@ -236,7 +240,7 @@ JSON만 응답 (다른 텍스트 없이):
       this.logger.log(`폴백 콘텐츠 생성: [${category.name}] ${subTopic}`);
       prompt = `당신은 조회수 높은 유튜브 쇼츠 크리에이터입니다.
 카테고리: ${category.name} / 주제: ${subTopic}
-${avoidList}
+${avoidList}${analyticsBlock}
 
 JSON만 응답:
 {

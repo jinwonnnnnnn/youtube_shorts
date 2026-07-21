@@ -11,6 +11,7 @@ import { UploadsService } from '../uploads/uploads.service';
 import { AgentEventsGateway } from '../agent-events/agent-events.gateway';
 import { TrendsService } from '../trends/trends.service';
 import { ThumbnailService } from '../thumbnail/thumbnail.service';
+import { AnalyticsService } from '../analytics/analytics.service';
 import { UploadStatus } from '@prisma/client';
 
 // ─── 카테고리별 쿠팡 파트너스 링크 ──────────────────────────────────────────
@@ -69,6 +70,7 @@ export class SchedulerService {
     private readonly agentEvents: AgentEventsGateway,
     private readonly trends: TrendsService,
     private readonly thumbnail: ThumbnailService,
+    private readonly analytics: AnalyticsService,
   ) {}
 
   // ─── 카테고리별 최적 업로드 시간 (KST → UTC) — 매일 모든 카테고리 업로드 ───
@@ -126,7 +128,8 @@ export class SchedulerService {
         .filter((u) => u.status === 'PUBLISHED' && u.title)
         .map((u) => u.title);
       this.agentEvents.emit('content', 'working', 'Claude가 트렌딩 분석 후 콘텐츠 생성 중...', { category: lockKey });
-      const generated = await this.content.generateContent(categoryOverride, recentTitles, googleTrends);
+      const analyticsHints = this.analytics.getInsight()?.promptHints ?? '';
+      const generated = await this.content.generateContent(categoryOverride, recentTitles, googleTrends, analyticsHints);
       this.agentEvents.emit('content', 'done', `완료! "${generated.title}"`, { category: generated.category, result: generated.title });
 
       // 카테고리 맞는 쿠팡 어필리에이트 블록 추가

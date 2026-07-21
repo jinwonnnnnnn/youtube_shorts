@@ -11,6 +11,11 @@ export const api = {
     stats: () => client.get<UploadStats>('/uploads/stats').then((r) => r.data),
     delete: (id: string) => client.delete(`/uploads/${id}`).then((r) => r.data),
   },
+  analytics: {
+    insight: () => client.get('/analytics').then((r) => r.data),
+    performance: () => client.get('/analytics/performance').then((r) => r.data),
+    analyze: () => client.post('/analytics/analyze').then((r) => r.data),
+  },
   scheduler: {
     trigger: () => client.post<{ success: boolean; uploadId?: string; error?: string }>('/scheduler/trigger').then((r) => r.data),
     retry: (id: string) => client.post<{ success: boolean; uploadId?: string; error?: string }>(`/scheduler/retry/${id}`).then((r) => r.data),

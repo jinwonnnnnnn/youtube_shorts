@@ -101,6 +101,24 @@ export class YoutubeService {
     }
   }
 
+  async getVideoStats(videoIds: string[]): Promise<Record<string, { views: number; likes: number; comments: number }>> {
+    if (!videoIds.length) return {};
+    const res = await this.youtube.videos.list({
+      part: ['statistics', 'snippet'],
+      id: videoIds,
+    });
+    const result: Record<string, { views: number; likes: number; comments: number }> = {};
+    for (const item of res.data.items ?? []) {
+      if (!item.id) continue;
+      result[item.id] = {
+        views: parseInt(item.statistics?.viewCount ?? '0', 10),
+        likes: parseInt(item.statistics?.likeCount ?? '0', 10),
+        comments: parseInt(item.statistics?.commentCount ?? '0', 10),
+      };
+    }
+    return result;
+  }
+
   async setThumbnail(videoId: string, thumbnailPath: string): Promise<void> {
     try {
       await this.youtube.thumbnails.set({
