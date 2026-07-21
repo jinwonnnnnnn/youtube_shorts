@@ -247,8 +247,69 @@ export class SchedulerService {
     const upload = await this.uploads.findOne(uploadId);
     if (!upload) return { success: false, error: '업로드를 찾을 수 없습니다' };
     if (upload.status !== 'FAILED') return { success: false, error: '실패한 업로드만 재시도 가능합니다' };
-    this.logger.log(`재시도: ${uploadId} (카테고리: ${upload.category})`);
-    return this.runPipeline(upload.category || undefined);
+
+    // 콘텐츠 생성 전에 실패했으면 처음부터 새로 실행
+    if (!upload.title || !upload.script) {
+      this.logger.log(`재시도(새 콘텐츠): ${uploadId}`);
+      return this.runPipeline(upload.category || undefined);
+    }
+
+    const lockKey = upload.category || `retry_${uploadId}`;
+    if (this.running.has(lockKey)) return { success: false, error: `이미 실행 중: ${lockKey}` };
+    this.running.add(lockKey);
+    this.logger.log(`재시도(동일 콘텐츠): ${uploadId} — "${upload.title}"`);
+
+    try {
+      await this.uploads.updateStatus(uploadId, UploadStatus.PENDING, { errorMessage: undefined } as never);
+
+      // ── TTS 재합성 ──
+      this.agentEvents.emit('production', 'working', `재시도: 음성 합성 중...`, { category: upload.category });
+      const { audioPath, vttPath } = await this.tts.synthesize(upload.script, uploadId);
+      await this.uploads.updateStatus(uploadId, UploadStatus.AUDIO_GENERATED, { audioPath });
+
+      // ── 영상 재조립 ──
+      this.agentEvents.emit('production', 'working', `재시도: 영상 조립 중...`, { category: upload.category });
+      const pexelsQuery = upload.category?.toLowerCase() ?? 'lifestyle';
+      const videoPath = await this.video.assemble({
+        audioPath, vttPath,
+        title: upload.title,
+        category: upload.category,
+        uploadId,
+        pexelsQuery,
+      });
+      await this.uploads.updateStatus(uploadId, UploadStatus.VIDEO_ASSEMBLED, { videoPath });
+
+      // ── YouTube 재업로드 ──
+      this.agentEvents.emit('monetization', 'working', `재시도: YouTube 업로드 중...`, { category: upload.category });
+      await this.uploads.updateStatus(uploadId, UploadStatus.UPLOADING);
+      const { videoId, videoUrl } = await this.youtube.upload({
+        videoPath,
+        title: upload.title,
+        description: upload.description,
+        tags: (upload.tags as string[]) ?? [],
+        category: upload.category,
+      });
+      await this.uploads.updateStatus(uploadId, UploadStatus.PUBLISHED, {
+        youtubeId: videoId, youtubeUrl: videoUrl, uploadedAt: new Date(),
+      });
+
+      // ── 썸네일 ──
+      try {
+        const thumbPath = await this.thumbnail.generate(upload.title, upload.category, uploadId);
+        await this.youtube.setThumbnail(videoId, thumbPath);
+      } catch { /* 썸네일 실패 무시 */ }
+
+      this.agentEvents.emit('monetization', 'done', `재시도 완료!`, { category: upload.category, result: videoUrl });
+      await this.notifyDiscord(upload.title, upload.category, videoUrl);
+      return { success: true, uploadId };
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      this.logger.error(`재시도 실패: ${error}`);
+      await this.uploads.updateStatus(uploadId, UploadStatus.FAILED, { errorMessage: error });
+      return { success: false, uploadId, error };
+    } finally {
+      this.running.delete(lockKey);
+    }
   }
 
   getStatus() {
