@@ -10,7 +10,7 @@ COPY backend/prisma ./prisma
 RUN pnpm prisma generate
 
 COPY backend/ .
-RUN pnpm build 2>&1; echo "exit: $?"; ls dist/ 2>/dev/null; ls dist/prisma/ 2>/dev/null || echo "no dist/prisma"; exit 0
+RUN pnpm build
 
 # --- runtime ---
 FROM node:20-alpine
@@ -31,6 +31,7 @@ COPY backend/package.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY backend/prisma ./prisma
+COPY backend/prisma.config.ts ./
 
 RUN mkdir -p generated/videos generated/audio
 
