@@ -39,7 +39,10 @@ COPY backend/prisma.config.ts ./
 
 RUN mkdir -p generated/videos generated/audio
 
+COPY backend/docker-entrypoint.sh ./docker-entrypoint.sh
+RUN chmod +x docker-entrypoint.sh
+
 ENV NODE_ENV=production
 EXPOSE 4000
 
-CMD ["node", "dist/main"]
+ENTRYPOINT ["./docker-entrypoint.sh"]

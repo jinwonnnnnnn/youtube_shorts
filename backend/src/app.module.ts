@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { PrismaService } from './prisma/prisma.service';
+import { HealthController } from './health.controller';
 import { ContentModule } from './content/content.module';
 import { TtsModule } from './tts/tts.module';
 import { VideoModule } from './video/video.module';
@@ -32,6 +33,7 @@ import { AnalyticsModule } from './analytics/analytics.module';
     ThumbnailModule,
     AnalyticsModule,
   ],
+  controllers: [HealthController],
   providers: [PrismaService],
 })
 export class AppModule {}

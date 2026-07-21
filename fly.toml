@@ -1,0 +1,46 @@
+app = "youtube-shorts-jw"
+primary_region = "nrt"
+
+[build]
+  dockerfile = "backend/Dockerfile"
+
+[env]
+  NODE_ENV = "production"
+  PORT = "8080"
+  VIDEO_OUTPUT_DIR = "./generated/videos"
+  AUDIO_OUTPUT_DIR = "./generated/audio"
+  UPLOAD_CRON = "0 1 * * *"
+  GOOGLE_APPLICATION_CREDENTIALS = "./credentials/google-tts.json"
+  YOUTUBE_REDIRECT_URI = "https://youtube-shorts-jw.fly.dev/youtube/callback"
+  FRONTEND_URL = "https://youtube-shorts-jw.vercel.app"
+
+[[services]]
+  protocol = "tcp"
+  internal_port = 8080
+
+  [[services.ports]]
+    port = 80
+    handlers = ["http"]
+
+  [[services.ports]]
+    port = 443
+    handlers = ["tls", "http"]
+
+  [[services.http_checks]]
+    interval = "30s"
+    timeout = "10s"
+    grace_period = "60s"
+    method = "GET"
+    path = "/health"
+
+  [services.concurrency]
+    hard_limit = 25
+    soft_limit = 20
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1
+
+[deploy]
+  strategy = "immediate"
