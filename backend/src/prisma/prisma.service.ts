@@ -1,18 +1,12 @@
 import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-
-function buildAdapter() {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { PrismaPg } = require('@prisma/adapter-pg') as {
-    PrismaPg: new (opts: { connectionString: string }) => object;
-  };
-  return new PrismaPg({ connectionString: process.env.DATABASE_URL! });
-}
+import { PrismaPg } from '@prisma/adapter-pg';
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   constructor() {
-    super({ adapter: buildAdapter() as never });
+    const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL! });
+    super({ adapter });
   }
 
   async onModuleInit() {
