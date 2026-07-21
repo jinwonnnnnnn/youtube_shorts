@@ -143,14 +143,14 @@ export class SchedulerService {
       // ── 영상제작자 에이전트 ──
       this.agentEvents.emit('production', 'working', '음성 합성 시작...', { category: generated.category });
       this.logger.log('[2/4] Edge TTS - 음성 합성 중...');
-      const audioPath = await this.tts.synthesize(generated.script, upload.id);
+      const { audioPath, vttPath } = await this.tts.synthesize(generated.script, upload.id);
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.AUDIO_GENERATED, { audioPath });
       this.agentEvents.emit('production', 'working', 'Pexels 영상 소재 검색 중...', { category: generated.category });
 
       this.logger.log('[3/4] FFmpeg - 영상 조립 중...');
       const videoPath = await this.video.assemble({
         audioPath,
-        script: generated.script,
+        vttPath,
         title: generated.title,
         category: generated.category,
         uploadId: upload.id,

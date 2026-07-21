@@ -14,16 +14,18 @@ export class TtsService {
     fs.mkdirSync(this.outputDir, { recursive: true });
   }
 
-  async synthesize(text: string, uploadId: string): Promise<string> {
+  async synthesize(text: string, uploadId: string): Promise<{ audioPath: string; vttPath: string }> {
     this.logger.log(`TTS 합성 시작 (${text.length}자)`);
-    const outputPath = path.join(this.outputDir, `${uploadId}.mp3`);
+    const audioPath = path.join(this.outputDir, `${uploadId}.mp3`);
+    const vttPath = path.join(this.outputDir, `${uploadId}.vtt`);
 
     await new Promise<void>((resolve, reject) => {
       const proc = spawn('edge-tts', [
         '--voice', 'ko-KR-SunHiNeural',
         '--rate', '+8%',
         '--text', text,
-        '--write-media', outputPath,
+        '--write-media', audioPath,
+        '--write-subtitles', vttPath,
       ]);
 
       const stderr: string[] = [];
@@ -35,7 +37,7 @@ export class TtsService {
       proc.on('error', (err) => reject(new Error(`edge-tts 실행 오류: ${err.message}`)));
     });
 
-    this.logger.log(`TTS 완료: ${outputPath}`);
-    return outputPath;
+    this.logger.log(`TTS 완료: ${audioPath}`);
+    return { audioPath, vttPath };
   }
 }

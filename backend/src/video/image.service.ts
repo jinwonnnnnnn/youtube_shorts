@@ -143,7 +143,7 @@ export class ImageService {
     const lineH = px(90);
     const boxH = lines.length * lineH + px(50);
     const boxMargin = px(30);
-    const boxY = H - boxH - px(120);
+    const boxY = H - boxH - px(380); // YouTube UI (채널명·버튼) 위로 충분히 올림
     const glowW = px(40);
     const progressBarH = px(10);
 
@@ -151,6 +151,7 @@ export class ImageService {
       buildHighlightedText(line, theme.accent, W / 2, boxY + px(55) + i * lineH, px(66)),
     ).join('');
 
+    const ctaY = H - px(160);
     const svg = `
 <svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
   <rect x="0" y="0" width="${W}" height="${progressBarH}" fill="white" opacity="0.15"/>
@@ -160,6 +161,10 @@ export class ImageService {
     fill="black" opacity="0.78"/>
   <rect x="${boxMargin}" y="${boxY - px(10)}" width="${px(6)}" height="${boxH}" rx="${px(3)}" fill="${theme.accent}"/>
   ${textElements}
+  <rect x="${boxMargin}" y="${ctaY}" width="${W - boxMargin * 2}" height="${px(52)}" rx="${px(26)}"
+    fill="${theme.accent}" opacity="0.18"/>
+  <text x="${W / 2}" y="${ctaY + px(37)}" font-family="'Noto Sans KR',sans-serif"
+    font-size="${px(28)}" fill="${theme.accent}" text-anchor="middle" opacity="0.9">🛒 추천 상품 · 설명란 클릭 👇</text>
 </svg>`.trim();
 
     await sharp(await sharp(bgPath).toBuffer())
@@ -208,6 +213,33 @@ export class ImageService {
     }
 
     this.logger.log(`총 ${frames.length}개 프레임 생성 완료 (훅 1 + 자막 ${frames.length - 1})`);
+    return frames;
+  }
+
+  async generateSubtitleFramesFromChunks(
+    bgPath: string,
+    chunks: { text: string; start: number; end: number }[],
+    outputDir: string,
+    uploadId: string,
+    category: string,
+    title: string,
+    totalDuration: number,
+  ): Promise<SubtitleFrame[]> {
+    const frames: SubtitleFrame[] = [];
+
+    const hookPath = path.join(outputDir, `${uploadId}_hook.png`);
+    await this.generateHookFrame(bgPath, title, category, hookPath);
+    frames.push({ framePath: hookPath, start: 0, end: 1.5, isHook: true });
+
+    for (let i = 0; i < chunks.length; i++) {
+      const chunk = chunks[i];
+      const progress = chunk.end / totalDuration;
+      const framePath = path.join(outputDir, `${uploadId}_sub_${String(i).padStart(4, '0')}.png`);
+      await this.generateSubtitleFrame(bgPath, chunk.text, category, progress, framePath);
+      frames.push({ framePath, start: chunk.start, end: chunk.end });
+    }
+
+    this.logger.log(`총 ${frames.length}개 프레임 생성 완료 (VTT 기반)`);
     return frames;
   }
 

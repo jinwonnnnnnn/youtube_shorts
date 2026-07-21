@@ -9,7 +9,7 @@ import { FootageService } from '../footage/footage.service';
 
 export interface VideoAssembleOptions {
   audioPath: string;
-  script: string;
+  vttPath: string;
   title: string;
   category: string;
   uploadId: string;
@@ -31,10 +31,11 @@ export class VideoService {
   }
 
   async assemble(options: VideoAssembleOptions): Promise<string> {
-    const { audioPath, script, title, category, uploadId, pexelsQuery } = options;
+    const { audioPath, vttPath, title, category, uploadId, pexelsQuery } = options;
     const outputPath = path.join(this.outputDir, `${uploadId}.mp4`);
     const audioDuration = await this.getAudioDuration(audioPath);
-    const srtPath = await this.writeSrt(script, audioDuration, uploadId);
+    const vttContent = fs.readFileSync(vttPath, 'utf8');
+    const subtitleChunks = this.parseVttToChunks(vttContent);
 
     let footagePath: string | null = null;
 
@@ -56,8 +57,7 @@ export class VideoService {
     if (footagePath) {
       // 2a. Pexels footage → 각 자막 타임스탬프에서 프레임 추출
       this.logger.log('footage 프레임 기반 자막 생성 중...');
-      const srtContent = fs.readFileSync(srtPath, 'utf8');
-      const chunks = this.imageService.parseSubtitleChunks(srtContent, audioDuration);
+      const chunks = subtitleChunks;
 
       const allFrames: { framePath: string; start: number; end: number; isHook?: boolean }[] = [];
 
@@ -88,8 +88,8 @@ export class VideoService {
       // 2b. 폴백: 기존 정적 배경
       this.logger.log('정적 배경 생성 중...');
       const bgPath = await this.imageService.generateBackground(category, title, this.outputDir, uploadId);
-      frames = await this.imageService.generateSubtitleFrames(
-        bgPath, srtPath, this.outputDir, uploadId, category, title, audioDuration,
+      frames = await this.imageService.generateSubtitleFramesFromChunks(
+        bgPath, subtitleChunks, this.outputDir, uploadId, category, title, audioDuration,
       );
       extractedBgFrames.push(bgPath);
     }
@@ -99,7 +99,7 @@ export class VideoService {
     await this.buildConcatList(frames, concatListPath, audioDuration);
 
     const allTempFiles = [
-      srtPath,
+      vttPath,
       concatListPath,
       ...extractedBgFrames,
       ...frames.map((f) => f.framePath),
@@ -191,21 +191,38 @@ export class VideoService {
     });
   }
 
-  private async writeSrt(script: string, duration: number, uploadId: string): Promise<string> {
-    const sentences = script.match(/[^.!?。\n]+[.!?。]?/g)?.filter((s) => s.trim()) ?? [script];
-    const timePerSentence = duration / sentences.length;
+  private parseVttToChunks(vttContent: string, chunkSize = 5): { text: string; start: number; end: number }[] {
+    const toSec = (t: string): number => {
+      const parts = t.trim().split(':');
+      if (parts.length === 3) return +parts[0] * 3600 + +parts[1] * 60 + parseFloat(parts[2]);
+      return +parts[0] * 60 + parseFloat(parts[1]);
+    };
 
-    const srtContent = sentences
-      .map((sentence, i) => {
-        const start = i * timePerSentence;
-        const end = Math.min((i + 1) * timePerSentence - 0.1, duration);
-        return [i + 1, `${this.toSrtTime(start)} --> ${this.toSrtTime(end)}`, sentence.trim(), ''].join('\n');
-      })
-      .join('\n');
+    const wordCues = vttContent
+      .replace(/^WEBVTT[^\n]*\n?/, '')
+      .trim()
+      .split(/\n\n+/)
+      .flatMap((block) => {
+        const lines = block.trim().split('\n').filter((l) => l.trim());
+        const timeLine = lines.find((l) => l.includes('-->'));
+        if (!timeLine) return [];
+        const [startStr, endStr] = timeLine.split(' --> ');
+        const text = lines.filter((l) => !l.includes('-->')).join(' ').trim();
+        if (!text) return [];
+        return [{ start: toSec(startStr), end: toSec(endStr), text }];
+      });
 
-    const srtPath = path.join(this.outputDir, `${uploadId}.srt`);
-    fs.writeFileSync(srtPath, srtContent, 'utf8');
-    return srtPath;
+    const chunks: { text: string; start: number; end: number }[] = [];
+    for (let i = 0; i < wordCues.length; i += chunkSize) {
+      const group = wordCues.slice(i, i + chunkSize);
+      if (!group.length) continue;
+      chunks.push({
+        text: group.map((c) => c.text).join(' '),
+        start: group[0].start,
+        end: group[group.length - 1].end,
+      });
+    }
+    return chunks;
   }
 
   private getAudioDuration(audioPath: string): Promise<number> {
@@ -215,14 +232,6 @@ export class VideoService {
         else resolve(metadata.format.duration ?? 55);
       });
     });
-  }
-
-  private toSrtTime(seconds: number): string {
-    const h = Math.floor(seconds / 3600);
-    const m = Math.floor((seconds % 3600) / 60);
-    const s = Math.floor(seconds % 60);
-    const ms = Math.floor((seconds % 1) * 1000);
-    return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':') + ',' + String(ms).padStart(3, '0');
   }
 
   private cleanup(files: string[]): void {
