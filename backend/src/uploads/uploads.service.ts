@@ -51,6 +51,18 @@ export class UploadsService {
     return this.prisma.upload.findUnique({ where: { id } });
   }
 
+  async delete(id: string): Promise<Upload> {
+    return this.prisma.upload.delete({ where: { id } });
+  }
+
+  async findFailed(): Promise<Upload[]> {
+    return this.prisma.upload.findMany({
+      where: { status: 'FAILED' },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+  }
+
   async getStats(): Promise<{
     total: number;
     published: number;

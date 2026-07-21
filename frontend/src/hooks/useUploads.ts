@@ -34,3 +34,23 @@ export function useTriggerPipeline() {
     },
   });
 }
+
+export function useDeleteUpload() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.uploads.delete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['uploads'] });
+    },
+  });
+}
+
+export function useRetryUpload() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.scheduler.retry(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['uploads'] });
+    },
+  });
+}

@@ -243,6 +243,14 @@ export class SchedulerService {
     });
   }
 
+  async retryPipeline(uploadId: string): Promise<{ success: boolean; uploadId?: string; error?: string }> {
+    const upload = await this.uploads.findOne(uploadId);
+    if (!upload) return { success: false, error: '업로드를 찾을 수 없습니다' };
+    if (upload.status !== 'FAILED') return { success: false, error: '실패한 업로드만 재시도 가능합니다' };
+    this.logger.log(`재시도: ${uploadId} (카테고리: ${upload.category})`);
+    return this.runPipeline(upload.category || undefined);
+  }
+
   getStatus() {
     const todayCategory = this.content.getTodayCategory();
     return {

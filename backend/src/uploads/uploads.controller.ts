@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Param, Query, ParseIntPipe, DefaultValuePipe } from '@nestjs/common';
+import { Controller, Get, Post, Delete, Param, Query, ParseIntPipe, DefaultValuePipe } from '@nestjs/common';
 import { UploadsService } from './uploads.service';
 
 @Controller('uploads')
@@ -18,8 +18,18 @@ export class UploadsController {
     return this.uploadsService.getStats();
   }
 
+  @Get('failed')
+  findFailed() {
+    return this.uploadsService.findFailed();
+  }
+
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.uploadsService.findOne(id);
+  }
+
+  @Delete(':id')
+  delete(@Param('id') id: string) {
+    return this.uploadsService.delete(id);
   }
 }

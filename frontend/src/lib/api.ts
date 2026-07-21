@@ -9,9 +9,11 @@ export const api = {
       client.get<Upload[]>('/uploads', { params: { skip, take } }).then((r) => r.data),
     one: (id: string) => client.get<Upload>(`/uploads/${id}`).then((r) => r.data),
     stats: () => client.get<UploadStats>('/uploads/stats').then((r) => r.data),
+    delete: (id: string) => client.delete(`/uploads/${id}`).then((r) => r.data),
   },
   scheduler: {
     trigger: () => client.post<{ success: boolean; uploadId?: string; error?: string }>('/scheduler/trigger').then((r) => r.data),
+    retry: (id: string) => client.post<{ success: boolean; uploadId?: string; error?: string }>(`/scheduler/retry/${id}`).then((r) => r.data),
     status: () => client.get<{ isRunning: boolean }>('/scheduler/status').then((r) => r.data),
   },
 };
