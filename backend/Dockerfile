@@ -13,7 +13,7 @@ RUN pnpm prisma generate
 
 # 나머지 소스 복사 후 빌드
 COPY backend/ .
-RUN pnpm build && ls dist/main.js
+RUN pnpm build && ls dist/main.js && echo "=== dist top ===" && ls dist/ && echo "=== dist/prisma ===" && ls dist/prisma/ 2>/dev/null || true
 
 # --- runtime ---
 FROM node:20-alpine
