@@ -3,5 +3,7 @@ backend/dist
 backend/generated
 backend/.env
 backend/credentials
+backend/*.tsbuildinfo
 **/node_modules
 **/.git
+frontend/
