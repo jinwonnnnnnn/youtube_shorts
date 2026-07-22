@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Param } from '@nestjs/common';
+import { Body, Controller, Post, Get, Param } from '@nestjs/common';
 import { SchedulerService } from './scheduler.service';
 
 @Controller('scheduler')
@@ -6,8 +6,8 @@ export class SchedulerController {
   constructor(private readonly schedulerService: SchedulerService) {}
 
   @Post('trigger')
-  trigger() {
-    return this.schedulerService.runPipeline();
+  trigger(@Body() body?: { category?: string }) {
+    return this.schedulerService.runPipeline(body?.category);
   }
 
   @Post('retry/:id')

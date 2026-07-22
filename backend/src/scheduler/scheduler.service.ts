@@ -42,6 +42,11 @@ const AFFILIATE_LINKS: Record<string, { label: string; url: string }[]> = {
     { label: '📗 사피엔스', url: 'https://link.coupang.com/a/fx3yGjZCHA' },
     { label: '📙 생각에 관한 생각', url: 'https://link.coupang.com/a/fx3zOtfXwG' },
   ],
+  'Funny Stories': [
+    { label: '📗 웃긴 에세이 모음', url: 'https://link.coupang.com/a/fx3yGjZCHA' },
+    { label: '🎮 스트레스 해소 장난감', url: 'https://link.coupang.com/a/fx3tuj2an6' },
+    { label: '☕ 텀블러', url: 'https://link.coupang.com/a/fx3qy6FBIW' },
+  ],
 };
 
 const AFFILIATE_DISCLAIMER =
@@ -73,12 +78,12 @@ export class SchedulerService {
     private readonly analytics: AnalyticsService,
   ) {}
 
-  // ─── 카테고리별 최적 업로드 시간 (KST → UTC) — 매일 모든 카테고리 업로드 ───
+  // ─── 카테고리별 최적 업로드 시간 (KST → UTC) + 웃긴썰 고정 ───
 
   @Cron('0 10 * * *', { timeZone: 'UTC' }) // 19:00 KST
   async uploadAiTech() { await this.runPipeline('AI & Technology'); }
 
-  @Cron('0 3 * * *', { timeZone: 'UTC' }) // 12:00 KST
+  @Cron('0 3 * * *', { timeZone: 'UTC' })  // 12:00 KST
   async uploadFinance() { await this.runPipeline('Finance Tips'); }
 
   @Cron('0 22 * * *', { timeZone: 'UTC' }) // 07:00 KST (다음날)
@@ -89,6 +94,9 @@ export class SchedulerService {
 
   @Cron('0 13 * * *', { timeZone: 'UTC' }) // 22:00 KST
   async uploadQuickFacts() { await this.runPipeline('Quick Facts'); }
+
+  @Cron('0 11 * * *', { timeZone: 'UTC' }) // 20:00 KST — 웃긴썰 고정
+  async uploadFunnyStories() { await this.runPipeline('Funny Stories'); }
 
   // ─── 파이프라인 실행 ──────────────────────────────────────────────────
 
@@ -150,8 +158,9 @@ export class SchedulerService {
 
       // ── 영상제작자 에이전트 ──
       this.agentEvents.emit('production', 'working', '음성 합성 시작...', { category: generated.category });
-      this.logger.log('[2/4] Edge TTS - 음성 합성 중...');
-      const { audioPath, vttPath } = await this.tts.synthesize(generated.script, upload.id);
+      const ttsLabel = generated.category === 'Funny Stories' ? 'CLOVA 진호' : 'Edge TTS';
+      this.logger.log(`[2/4] ${ttsLabel} - 음성 합성 중...`);
+      const { audioPath, vttPath } = await this.tts.synthesize(generated.script, upload.id, generated.category);
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.AUDIO_GENERATED, { audioPath });
       this.agentEvents.emit('production', 'working', 'Pexels 영상 소재 검색 중...', { category: generated.category });
 
@@ -254,7 +263,9 @@ export class SchedulerService {
   async retryPipeline(uploadId: string): Promise<{ success: boolean; uploadId?: string; error?: string }> {
     const upload = await this.uploads.findOne(uploadId);
     if (!upload) return { success: false, error: '업로드를 찾을 수 없습니다' };
-    if (upload.status !== 'FAILED') return { success: false, error: '실패한 업로드만 재시도 가능합니다' };
+    if (!['FAILED', 'AUDIO_GENERATED'].includes(upload.status)) {
+      return { success: false, error: '재시도 불가 상태입니다 (FAILED 또는 AUDIO_GENERATED만 가능)' };
+    }
 
     // 콘텐츠 생성 전에 실패했으면 처음부터 새로 실행
     if (!upload.title || !upload.script) {

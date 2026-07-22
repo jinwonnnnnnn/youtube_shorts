@@ -13,6 +13,7 @@ const THEME: Record<string, { bg1: string; bg2: string; accent: string; emoji: s
   'Quick Facts':     { bg1: '#1a0800', bg2: '#3a1500', accent: '#ff9f00', emoji: '🔥' },
   'Finance Tips':    { bg1: '#040e1c', bg2: '#0a2040', accent: '#2eaaff', emoji: '💰' },
   'Health & Fitness':{ bg1: '#140814', bg2: '#2a103a', accent: '#ff2e85', emoji: '💪' },
+  'Funny Stories':   { bg1: '#1a0f00', bg2: '#2e1a00', accent: '#ffcc00', emoji: '😂' },
 };
 
 const HIGHLIGHT_PATTERN = /(\d+(?:\.\d+)?(?:%|배|개|시간|분|초|만|억|원|달러)?|핵심|중요|필수|주의|꿀팁|무료|최고|최대|최소)/g;

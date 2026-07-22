@@ -23,7 +23,7 @@ export class FootageService {
     let totalDuration = 0;
 
     for (const video of videos) {
-      if (totalDuration >= targetDurationSecs + 5) break;
+      if (totalDuration >= targetDurationSecs || clipPaths.length >= 3) break;
       const clipPath = path.join(outputDir, `${uploadId}_clip_${clipPaths.length}.mp4`);
       await this.downloadFile(video.url, clipPath);
       clipPaths.push(clipPath);
@@ -42,14 +42,26 @@ export class FootageService {
   }
 
   async extractFrameAt(videoPath: string, timeSec: number, outputPng: string): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const proc = spawn('ffmpeg', [
-        '-y', '-ss', String(Math.max(0, timeSec)), '-i', videoPath,
-        '-vframes', '1', '-q:v', '2', outputPng,
-      ]);
-      proc.on('close', (code) => code === 0 ? resolve() : reject(new Error(`프레임 추출 실패 at ${timeSec}s`)));
-      proc.on('error', reject);
-    });
+    const tryExtract = (t: number) =>
+      new Promise<void>((resolve, reject) => {
+        const proc = spawn('ffmpeg', [
+          '-y', '-ss', String(Math.max(0, t)), '-i', videoPath,
+          '-vframes', '1', '-q:v', '2', outputPng,
+        ]);
+        proc.on('close', (code) => {
+          if (code !== 0) return reject(new Error(`프레임 추출 실패 at ${t}s`));
+          const stat = fs.existsSync(outputPng) && fs.statSync(outputPng).size > 0;
+          stat ? resolve() : reject(new Error(`프레임 파일 미생성 at ${t}s`));
+        });
+        proc.on('error', reject);
+      });
+
+    try {
+      await tryExtract(timeSec);
+    } catch {
+      // fallback to first frame
+      await tryExtract(0);
+    }
   }
 
   private async searchPexels(query: string, apiKey: string): Promise<{ url: string; duration: number }[]> {
@@ -121,6 +133,7 @@ export class FootageService {
       const proc = spawn('ffmpeg', [
         '-y', '-f', 'concat', '-safe', '0', '-i', listPath,
         '-vf', 'scale=540:960:force_original_aspect_ratio=increase,crop=540:960',
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28',
         '-an', outputPath,
       ]);
       const stderr: string[] = [];

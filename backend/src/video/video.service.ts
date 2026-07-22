@@ -61,6 +61,10 @@ export class VideoService {
 
       const allFrames: { framePath: string; start: number; end: number; isHook?: boolean }[] = [];
 
+      // footage 실제 길이 조회 (seek 클램핑용)
+      const footageDuration = await this.getAudioDuration(footagePath);
+      const safeSeek = (t: number) => Math.min(Math.max(0, t), Math.max(0, footageDuration - 1));
+
       // 훅 프레임 (t=0 footage 프레임)
       const hookBgPath = path.join(this.outputDir, `${uploadId}_hookbg.png`);
       await this.footage.extractFrameAt(footagePath, 0, hookBgPath);
@@ -74,7 +78,7 @@ export class VideoService {
         const chunk = chunks[i];
         const progress = chunk.end / audioDuration;
         const bgFramePath = path.join(this.outputDir, `${uploadId}_bgf_${i}.png`);
-        await this.footage.extractFrameAt(footagePath, Math.max(0, chunk.start), bgFramePath);
+        await this.footage.extractFrameAt(footagePath, safeSeek(chunk.start), bgFramePath);
         extractedBgFrames.push(bgFramePath);
 
         const framePath = path.join(this.outputDir, `${uploadId}_sub_${String(i).padStart(4, '0')}.png`);

@@ -138,7 +138,35 @@ export const CATEGORIES: CategoryConfig[] = [
       '기억이 사실과 다른 이유',
     ],
   },
+  {
+    name: 'Funny Stories',
+    keywords: '웃긴썰, 직장썰, 연애썰, 황당한 일상, 공감썰, 커뮤니티 썰',
+    targetAge: '20-30대 전반',
+    uploadHour: 20,
+    uploadMinute: 0,
+    cronExpression: '0 11 * * *',
+    subTopics: [
+      '직장 상사한테 있었던 황당한 일',
+      '택시기사 아저씨한테 들은 썰',
+      '편의점 알바하다 생긴 진짜 웃긴 일',
+      '소개팅에서 실제로 있었던 황당 썰',
+      '군대에서 겪은 말도 안 되는 상황',
+      '학교 선생님이 저질렀던 웃긴 실수',
+      '대학교 MT에서 생긴 레전드 사건',
+      '배달 기사님한테 받은 황당한 연락',
+      '헬스장에서 목격한 진짜 웃긴 장면',
+      '온라인 중고거래 하다 벌어진 일',
+      '병원에서 겪은 황당하고 웃긴 일',
+      '카페에서 옆 테이블 대화 들은 썰',
+      '아파트 층간소음 전쟁 실화',
+      '해외여행에서 겪은 황당한 실수',
+      '면접장에서 실제로 있었던 웃긴 상황',
+    ],
+  },
 ];
+
+// 일반 카테고리 순환용 (Funny Stories 제외)
+export const ROTATING_CATEGORIES = CATEGORIES.filter((c) => c.name !== 'Funny Stories');
 
 export interface GeneratedContent {
   title: string;
@@ -163,24 +191,22 @@ export class ContentService {
 
   getTodayCategory(): CategoryConfig {
     const daysSinceEpoch = Math.floor(Date.now() / 86_400_000);
-    return CATEGORIES[daysSinceEpoch % CATEGORIES.length];
+    return ROTATING_CATEGORIES[daysSinceEpoch % ROTATING_CATEGORIES.length];
   }
 
-  // 오늘 날짜 기반으로 세부 주제 선택 (최근 업로드 제목 기반 중복 제거)
+  // 최근 사용 안 한 주제 중 랜덤 선택 (같은 날 반복 트리거 대응)
   private pickSubTopic(category: CategoryConfig, recentTitles: string[]): string {
-    const daysSinceEpoch = Math.floor(Date.now() / 86_400_000);
     const topics = category.subTopics;
 
-    // 최근 제목에 포함된 키워드와 겹치는 주제는 뒤로 밀기
-    const scored = topics.map((topic, i) => {
-      const overlap = recentTitles.some((t) =>
+    const isOverlap = (topic: string) =>
+      recentTitles.some((t) =>
         topic.split(/\s+/).some((word) => word.length > 2 && t.includes(word)),
       );
-      return { topic, score: overlap ? 100 + i : (daysSinceEpoch + i) % topics.length };
-    });
 
-    scored.sort((a, b) => a.score - b.score);
-    return scored[0].topic;
+    const fresh = topics.filter((t) => !isOverlap(t));
+    const pool = fresh.length > 0 ? fresh : topics;
+
+    return pool[Math.floor(Math.random() * pool.length)];
   }
 
   async generateContent(
@@ -238,7 +264,33 @@ JSON만 응답 (다른 텍스트 없이):
         : this.getTodayCategory();
       const subTopic = this.pickSubTopic(category, recentTitles);
       this.logger.log(`폴백 콘텐츠 생성: [${category.name}] ${subTopic}`);
-      prompt = `당신은 조회수 높은 유튜브 쇼츠 크리에이터입니다.
+
+      if (category.name === 'Funny Stories') {
+        prompt = `당신은 유튜브 쇼츠에서 조회수 터지는 "웃긴썰 읽어주는 남자" 채널 운영자입니다.
+주제 힌트: ${subTopic}
+${avoidList}
+
+핵심 원칙 — 이걸 못 지키면 실패입니다:
+1. 제목이 클릭 안 되면 아무 의미 없음. "실화임", "결말 충격", "진짜 말이 됨?", "이게 말이 돼?" 같은 후킹 필수
+2. 스크립트는 친구한테 카톡으로 웃긴 일 전해주는 말투로. 격식 없이, 생동감 있게
+3. 구체적인 디테일이 웃음 포인트 (금액, 시간, 대사, 표정 등 상상되게 묘사)
+4. 반전이나 황당한 결말이 반드시 있어야 함 — 예상 가능한 결말은 재미없음
+5. 실제로 일어날 법한 상황 (너무 황당하면 공감 안 됨, 너무 평범하면 재미없음)
+
+좋은 예시 스크립트 스타일:
+"야 이거 진짜 오늘 있었던 일인데. 우리 팀장이 회식 장소 자기가 고른다고 했잖아요. 근데 갑자기 저한테 전화가 왔어요. 나 지금 배탈 났다고. 그러면서 하는 말이... 너희끼리 가서 먹어. 근데 영수증은 내 이름으로 끊어놔. 아니 이게 무슨 소리야. 본인이 고른 식당을 본인이 안 가면서 결제는 본인 이름으로?? 결국 팀장 없이 팀장 카드로 소고기 먹었습니다. 공감되면 좋아요 눌러요~"
+
+JSON만 응답 (다른 텍스트 절대 없이):
+{
+  "category": "Funny Stories",
+  "title": "보는 순간 클릭하게 만드는 제목 (최대 60자, 궁금증/충격/공감 유발, #Shorts 포함)",
+  "description": "영상 설명 (300~500자, 해시태그 7개+, #Shorts #쇼츠 #웃긴썰 #공감썰 #실화 필수)",
+  "script": "45~55초 나레이션. 구어체 친구한테 말하듯. 짧은 문장. 대화 직접 인용. 반전 결말. 마무리 '공감되면 좋아요 눌러요~'",
+  "tags": ["웃긴썰","공감썰","실화","황당","직장썰","Shorts","쇼츠"],
+  "pexelsQuery": "3-5 English Pexels keywords matching the scene (e.g. office coworkers laughing, restaurant bill, street surprise)"
+}`;
+      } else {
+        prompt = `당신은 조회수 높은 유튜브 쇼츠 크리에이터입니다.
 카테고리: ${category.name} / 주제: ${subTopic}
 ${avoidList}${analyticsBlock}
 
@@ -251,6 +303,7 @@ JSON만 응답:
   "tags": ["태그1","태그2","태그3","태그4","태그5","Shorts","쇼츠"],
   "pexelsQuery": "3-5 English Pexels search keywords"
 }`;
+      }
     }
 
     const message = await this.client.messages.create({
@@ -263,7 +316,20 @@ JSON만 응답:
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) throw new Error(`Claude 응답 파싱 실패: ${text.slice(0, 200)}`);
 
-    const parsed = JSON.parse(jsonMatch[0]) as GeneratedContent;
+    // 제어문자 제거 후 파싱 (스크립트 내 줄바꿈 등 특수문자 방어)
+    const cleaned = jsonMatch[0].replace(/[ -]/g, (c) =>
+      c === '\n' || c === '\r' || c === '\t' ? c : '',
+    );
+    let parsed: GeneratedContent;
+    try {
+      parsed = JSON.parse(cleaned) as GeneratedContent;
+    } catch {
+      // 줄바꿈이 JSON string 안에 그대로 들어간 경우 추가 정제
+      const fixed = cleaned.replace(/:\s*"([\s\S]*?)(?<!\\)"/g, (_, v) =>
+        `: "${v.replace(/\n/g, '\\n').replace(/\r/g, '').replace(/\t/g, ' ')}"`,
+      );
+      parsed = JSON.parse(fixed) as GeneratedContent;
+    }
     const validCategory = CATEGORIES.find((c) => c.name === parsed.category)?.name ?? this.getTodayCategory().name;
     return { ...parsed, category: validCategory, pexelsQuery: parsed.pexelsQuery ?? validCategory.toLowerCase() };
   }
