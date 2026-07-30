@@ -1,0 +1,160 @@
+# WORKLOG — YouTube Shorts 자동화 시스템
+
+작업 이력, 의사결정 근거, 인수인계용 참고 문서.  
+새 작업 전 이 파일 먼저 읽을 것.
+
+---
+
+## 2026-07-31 — 채널 분석 기반 최적화
+
+### 변경 내용
+
+**카테고리 삭제: Health & Fitness (07:00 KST 슬롯)**
+- 이유: 채널 분석 결과 경쟁 채널이 실제 운동 시연 영상으로 평균 1,455만뷰 기록
+- AI 텍스트 자동화로 운동 시연 콘텐츠 경쟁 불가 (콘텐츠 유형 자체가 다름)
+- 하루 업로드 6개 → **5개**로 감소
+- 삭제된 파일 참조: `CATEGORIES` 배열, `scheduler.service.ts` uploadHealth() 크론, `AFFILIATE_LINKS`, `CATEGORY_ID_MAP`, `THEME` 객체
+
+**프롬프트 개선: 카테고리별 제목 공식 추가**
+- 분석 근거: 조회수 TOP 5 공통 패턴 분석
+  - Funny Stories 1위(2,414뷰): "헬스장에서 목격한 거 실화임? 결말 보고 빵 터짐"
+  - Finance 3위(850뷰): "체크카드 쓰면 손해라고요? 신용카드랑 이렇게 다릅니다"
+- 각 카테고리 제목 공식:
+  - Finance Tips: `구체적 금액 + "모르면 손해"` (예: "연 200만원 세금 0원?!")
+  - Life Hacks: `"의외로 모르는" + "X분 만에"` 패턴
+  - Quick Facts: `"실수로 발명됐는데"` + 충격 사실
+  - AI & Technology: 도구명 명시 + `"몰랐으면 큰일 날뻔"` 패턴
+  - Funny Stories: `[장소]에서 [사람]이 [충격 행동] 실화임? 결말 [감정]`
+
+**서브토픽 개선**
+- Finance Tips: 막연한 주제 → 구체적 금액 포함 (예: "ISA 계좌 절세 활용법" → "ISA 계좌로 세금 연 200만원 아끼기")
+- AI & Technology: 도구명 + 즉시 효과 (예: "무료 AI 도구 TOP 5" → "ChatGPT로 업무 시간 하루 2시간 줄이기")
+- Funny Stories: 서브토픽 15개 → 20개로 확대 (다양성 증가)
+
+---
+
+## 2026-07-27 — Discord 알림 수정 + 음성 남성으로 변경
+
+### 문제
+- Discord 알림이 오지 않음
+- Funny Stories 목소리가 여성으로 들림
+
+### 원인 및 해결
+
+**Discord**: `DISCORD_WEBHOOK_URL` 시크릿이 빈 값으로 설정돼 있었음
+- `fly secrets set DISCORD_WEBHOOK_URL="..."` 로 재설정
+- 추가로 `notifyDiscord()`에 타임아웃(10s), 에러 시 resolve() 누락 버그 수정
+- 로그 추가: "Discord 알림 시도 (URL 존재: true/false)"
+
+**음성 성별**: `ko-KR-Neural2-B`가 여성 음성이었음
+- 한국어 Neural2-D는 존재하지 않음 (A=여성, B=여성에 가까움)
+- `ko-KR-Wavenet-D`(남성)로 변경, pitch -2.0 적용
+- 로그: "TTS 완료 (Google Wavenet-D 남성)"
+
+---
+
+## 2026-07-26 — 6카테고리 스케줄 복원 + Funny Stories 카테고리 추가
+
+### 추가된 것
+- Funny Stories 카테고리 (20:00 KST 고정)
+- Google Cloud TTS Wavenet-D 통합 (웃긴썰 전용)
+- 6개 개별 @Cron 잡 복원 (07/12/19/20/21/22 KST)
+
+### 음성 체계
+| 카테고리 | TTS | 음성 | 비용 |
+|---------|-----|------|------|
+| Funny Stories | Google Cloud TTS | ko-KR-Wavenet-D (남성) | 유료 (분당 ~$0.016) |
+| 나머지 전체 | Edge TTS | ko-KR-HyunsuNeural | 무료 |
+
+### Google TTS 자격증명
+- `GOOGLE_CREDENTIALS_B64` 환경변수 (base64 인코딩된 서비스 계정 JSON)
+- `fly secrets set GOOGLE_CREDENTIALS_B64="$(base64 -i credentials.json)"` 로 설정
+
+---
+
+## 2026-07-23 — 주요 버그 수정 세션
+
+### 수정된 버그들
+
+**bgf_22.png 프레임 미생성 버그**
+- 원인: FFmpeg `-ss` after `-i` 방식은 끝부분 seek 시 파일 생성 없이 exit code 0 반환
+- 해결: `extractFrameAt()`에 파일 존재 확인 추가 → 실패 시 t=0으로 재시도
+- 추가로 `safeSeek()` 함수로 duration - 1초 이내로 클램핑
+
+**영상 인코딩 12분+ 소요**
+- 원인: 5개 HD 클립을 Fly.io shared CPU에서 기본 preset으로 인코딩
+- 해결: `-preset ultrafast -crf 28` + 클립 최대 3개 제한
+
+**항상 같은 주제(상사) 선택**
+- 원인: `pickSubTopic()`이 `daysSinceEpoch % topics.length` → 하루 내내 같은 인덱스
+- 해결: 미사용 주제 풀에서 랜덤 선택
+
+**Claude 응답 JSON 파싱 실패**
+- 원인: Funny Stories 스크립트에 이스케이프 안 된 개행문자
+- 해결: 제어문자 제거 + 문자열 내 개행 이스케이프 폴백
+
+**retry 엔드포인트 AUDIO_GENERATED 상태 거부**
+- 해결: `['FAILED', 'AUDIO_GENERATED'].includes(upload.status)` 로 수정
+
+---
+
+## 아키텍처 핵심 참고
+
+### 파이프라인 흐름
+```
+[Cron 발동] → Claude 스크립트 생성 → TTS 합성 → Pexels 영상 다운로드
+→ FFmpeg 영상 조립 (자막 프레임 오버레이) → YouTube 업로드 → 썸네일 설정 → Discord 알림
+```
+
+### 중요한 설계 결정
+1. **동시 실행 방지**: `this.running = new Set<string>()` — 카테고리별 잠금
+2. **중복 방지**: 채널 기존 영상 50개 + DB 이력 10개를 Claude 프롬프트에 포함
+3. **썸네일 실패 허용**: `try/catch`로 감싸 파이프라인 중단 방지
+4. **DB keepalive**: `DbKeepaliveService`가 4분마다 `SELECT 1` (Fly.io 자동 중지 방지)
+5. **Pexels 클립 최대 3개**: 인코딩 속도 vs 영상 다양성 트레이드오프
+
+### 환경변수 체크리스트 (신규 배포 시)
+```bash
+fly secrets list --app youtube-shorts-jw
+# 필수:
+# ANTHROPIC_API_KEY, DATABASE_URL
+# YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, YOUTUBE_REFRESH_TOKEN
+# PEXELS_API_KEY
+# GOOGLE_CREDENTIALS_B64
+# DISCORD_WEBHOOK_URL
+```
+
+### 자주 쓰는 운영 명령어
+```bash
+# 즉시 특정 카테고리 실행
+curl -X POST https://youtube-shorts-jw.fly.dev/scheduler/trigger \
+  -H "Content-Type: application/json" -d '{"category": "Funny Stories"}'
+
+# 실패 업로드 재시도
+curl -X POST https://youtube-shorts-jw.fly.dev/scheduler/retry/{uploadId}
+
+# 실시간 로그 확인
+fly logs --app youtube-shorts-jw
+
+# Discord 알림 테스트 (파이프라인 실행 후 로그에서 확인)
+fly logs --app youtube-shorts-jw --no-tail | grep "Discord"
+
+# DB 강제 시작 (자동 중지된 경우)
+fly machines start --app youtube-shorts-jw-db
+```
+
+### 알려진 제한사항
+- YouTube Data API 쿼터: 업로드 1회당 ~1,600 유닛 → 하루 5회가 안전한 최대치
+- Fly.io shared CPU: 영상 인코딩 느림 → ultrafast preset 필수, 클립 3개 초과 금지
+- Google Wavenet-D TTS: 분당 $0.016 → Funny Stories(1개/일)는 비용 미미
+- edge-tts: Microsoft 서버 의존 → 간헐적 실패 가능 (재시도 로직 없음, AUDIO_GENERATED retry로 대응)
+
+---
+
+## 향후 개선 검토 항목
+
+- [ ] Funny Stories 하루 2회로 확대 (채널 내 최고 성과 카테고리)
+- [ ] Finance Tips에 실시간 금리/주가 데이터 연동 (더 구체적인 수치)
+- [ ] 썸네일 A/B 테스트 (현재 고정 디자인)
+- [ ] 영상 길이 최적화 (현재 45~55초 고정 → 카테고리별 최적 길이 연구)
+- [ ] edge-tts 실패 시 자동 재시도 로직

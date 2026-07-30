@@ -12,8 +12,7 @@ const THEME: Record<string, { bg1: string; bg2: string; accent: string; emoji: s
   'Life Hacks':      { bg1: '#061206', bg2: '#0f2a0f', accent: '#44d444', emoji: '💡' },
   'Quick Facts':     { bg1: '#1a0800', bg2: '#3a1500', accent: '#ff9f00', emoji: '🔥' },
   'Finance Tips':    { bg1: '#040e1c', bg2: '#0a2040', accent: '#2eaaff', emoji: '💰' },
-  'Health & Fitness':{ bg1: '#140814', bg2: '#2a103a', accent: '#ff2e85', emoji: '💪' },
-  'Funny Stories':   { bg1: '#1a0f00', bg2: '#2e1a00', accent: '#ffcc00', emoji: '😂' },
+'Funny Stories':   { bg1: '#1a0f00', bg2: '#2e1a00', accent: '#ffcc00', emoji: '😂' },
 };
 
 const HIGHLIGHT_PATTERN = /(\d+(?:\.\d+)?(?:%|배|개|시간|분|초|만|억|원|달러)?|핵심|중요|필수|주의|꿀팁|무료|최고|최대|최소)/g;
@@ -104,25 +103,44 @@ export class ImageService {
 
   async generateHookFrame(bgPath: string, hookText: string, category: string, outputPath: string): Promise<string> {
     const theme = THEME[category] ?? { accent: '#ffffff', emoji: '✨', bg1: '#000', bg2: '#000' };
-    const lines = this.wrapLine(hookText.replace(/#\S+/g, '').trim(), 14);
-    const lineSpacing = px(55);
-    const lineHeight = px(110);
-    const fontSize = px(88);
-    const emojiSize = px(160);
-    const bottomTextSize = px(38);
-    const bottomMargin = px(220);
+    const lines = this.wrapLine(hookText.replace(/#\S+/g, '').trim(), 13);
+    const lineH = px(100);
+    const fontSize = px(82);
+    const emojiSize = px(180);
+    const centerY = H * 0.42;
 
     const textBlocks = lines.map((line, i) =>
-      buildHighlightedText(line, theme.accent, W / 2, H / 2 - (lines.length - 1) * lineSpacing + i * lineHeight, fontSize),
+      buildHighlightedText(
+        line, theme.accent, W / 2,
+        centerY - ((lines.length - 1) / 2 - i) * lineH,
+        fontSize,
+      ),
     ).join('');
+
+    const emojiY = centerY - lines.length * lineH * 0.5 - px(100);
 
     const svg = `
 <svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
-  <rect width="${W}" height="${H}" fill="black" opacity="0.55"/>
-  <text x="${W / 2}" y="${H / 2 - lines.length * px(60) - px(80)}" font-size="${emojiSize}" text-anchor="middle">${theme.emoji}</text>
+  <defs>
+    <linearGradient id="vignette" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="black" stop-opacity="0.72"/>
+      <stop offset="35%"  stop-color="black" stop-opacity="0.25"/>
+      <stop offset="65%"  stop-color="black" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="black" stop-opacity="0.82"/>
+    </linearGradient>
+    <radialGradient id="emojiGlow" cx="50%" cy="${Math.round(emojiY / H * 100)}%" r="20%">
+      <stop offset="0%"   stop-color="${theme.accent}" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="${theme.accent}" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="${W}" height="${H}" fill="url(#vignette)"/>
+  <rect width="${W}" height="${H}" fill="url(#emojiGlow)"/>
+  <text x="${W / 2}" y="${emojiY}" font-size="${emojiSize}" text-anchor="middle" dominant-baseline="middle">${theme.emoji}</text>
   ${textBlocks}
-  <text x="${W / 2}" y="${H - bottomMargin}" font-family="'Noto Sans KR',sans-serif" font-size="${bottomTextSize}" fill="${theme.accent}"
-    text-anchor="middle" opacity="0.8">계속 보면 알려드림 👇</text>
+  <rect x="${px(60)}" y="${H - px(300)}" width="${W - px(120)}" height="${px(72)}" rx="${px(36)}"
+    fill="${theme.accent}" opacity="0.92"/>
+  <text x="${W / 2}" y="${H - px(300) + px(47)}" font-family="'Noto Sans KR',sans-serif"
+    font-size="${px(30)}" font-weight="700" fill="black" text-anchor="middle">끝까지 보면 알려드림 👇</text>
 </svg>`.trim();
 
     await sharp(await sharp(bgPath).toBuffer())
@@ -141,31 +159,36 @@ export class ImageService {
     const theme = THEME[category] ?? { accent: '#ffffff', emoji: '✨', bg1: '#000', bg2: '#000' };
     const progressWidth = Math.round(W * Math.min(progress, 1));
     const lines = this.wrapLine(subtitleText, 12);
-    const lineH = px(90);
-    const boxH = lines.length * lineH + px(50);
-    const boxMargin = px(30);
-    const boxY = H - boxH - px(380); // YouTube UI (채널명·버튼) 위로 충분히 올림
-    const glowW = px(40);
-    const progressBarH = px(10);
+    const lineH = px(88);
+    const padV = px(36);
+    const boxH = lines.length * lineH + padV * 2;
+    const boxMargin = px(24);
+    // Lower third: above YouTube UI (버튼·채널명 영역 약 280px)
+    const boxY = H - boxH - px(290);
+    const progressBarH = px(8);
+    const progressBarY = boxY - px(18);
 
     const textElements = lines.map((line, i) =>
-      buildHighlightedText(line, theme.accent, W / 2, boxY + px(55) + i * lineH, px(66)),
+      buildHighlightedText(line, theme.accent, W / 2, boxY + padV + px(52) + i * lineH, px(64)),
     ).join('');
 
-    const ctaY = H - px(160);
     const svg = `
 <svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
-  <rect x="0" y="0" width="${W}" height="${progressBarH}" fill="white" opacity="0.15"/>
-  <rect x="0" y="0" width="${progressWidth}" height="${progressBarH}" fill="${theme.accent}" opacity="0.9" rx="0"/>
-  <rect x="${Math.max(0, progressWidth - glowW)}" y="0" width="${glowW}" height="${progressBarH}" fill="white" opacity="0.4"/>
-  <rect x="${boxMargin}" y="${boxY - px(10)}" width="${W - boxMargin * 2}" height="${boxH}" rx="${px(20)}"
-    fill="black" opacity="0.78"/>
-  <rect x="${boxMargin}" y="${boxY - px(10)}" width="${px(6)}" height="${boxH}" rx="${px(3)}" fill="${theme.accent}"/>
+  <defs>
+    <linearGradient id="bottomFade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="black" stop-opacity="0"/>
+      <stop offset="100%" stop-color="black" stop-opacity="0.65"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="${boxY - px(60)}" width="${W}" height="${H - boxY + px(60)}" fill="url(#bottomFade)"/>
+  <rect x="${boxMargin}" y="${progressBarY}" width="${W - boxMargin * 2}" height="${progressBarH}"
+    fill="white" opacity="0.18" rx="${progressBarH / 2}"/>
+  <rect x="${boxMargin}" y="${progressBarY}" width="${Math.max(px(8), progressWidth - boxMargin * 2)}" height="${progressBarH}"
+    fill="${theme.accent}" opacity="0.95" rx="${progressBarH / 2}"/>
+  <rect x="${boxMargin}" y="${boxY}" width="${W - boxMargin * 2}" height="${boxH}" rx="${px(16)}"
+    fill="black" opacity="0.72"/>
+  <rect x="${boxMargin}" y="${boxY}" width="${px(5)}" height="${boxH}" rx="${px(2.5)}" fill="${theme.accent}" opacity="0.9"/>
   ${textElements}
-  <rect x="${boxMargin}" y="${ctaY}" width="${W - boxMargin * 2}" height="${px(52)}" rx="${px(26)}"
-    fill="${theme.accent}" opacity="0.18"/>
-  <text x="${W / 2}" y="${ctaY + px(37)}" font-family="'Noto Sans KR',sans-serif"
-    font-size="${px(28)}" fill="${theme.accent}" text-anchor="middle" opacity="0.9">🛒 추천 상품 · 설명란 클릭 👇</text>
 </svg>`.trim();
 
     await sharp(await sharp(bgPath).toBuffer())

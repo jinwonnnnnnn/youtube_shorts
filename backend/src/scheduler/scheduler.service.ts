@@ -27,12 +27,7 @@ const AFFILIATE_LINKS: Record<string, { label: string; url: string }[]> = {
     { label: '📙 돈의 심리학', url: 'https://link.coupang.com/a/fx3mHQ5Kns' },
     { label: '📒 가계부', url: 'https://link.coupang.com/a/fx3nMfkjS0' },
   ],
-  'Health & Fitness': [
-    { label: '🧘 요가매트', url: 'https://link.coupang.com/a/fx3r51q0xU' },
-    { label: '🔵 폼롤러', url: 'https://link.coupang.com/a/fx3tuj2an6' },
-    { label: '💪 운동밴드', url: 'https://link.coupang.com/a/fx3uZPxwSi' },
-  ],
-  'Life Hacks': [
+'Life Hacks': [
     { label: '🗂️ 케이블 정리함', url: 'https://link.coupang.com/a/fx3pei7AvA' },
     { label: '🧺 수납 바구니', url: 'https://link.coupang.com/a/fx3qy6FBIW' },
     { label: '🔌 멀티탭', url: 'https://link.coupang.com/a/fx3wsSZu0W' },
@@ -86,10 +81,7 @@ export class SchedulerService {
   @Cron('0 3 * * *', { timeZone: 'UTC' })  // 12:00 KST
   async uploadFinance() { await this.runPipeline('Finance Tips'); }
 
-  @Cron('0 22 * * *', { timeZone: 'UTC' }) // 07:00 KST (다음날)
-  async uploadHealth() { await this.runPipeline('Health & Fitness'); }
-
-  @Cron('0 12 * * *', { timeZone: 'UTC' }) // 21:00 KST
+@Cron('0 12 * * *', { timeZone: 'UTC' }) // 21:00 KST
   async uploadLifeHacks() { await this.runPipeline('Life Hacks'); }
 
   @Cron('0 13 * * *', { timeZone: 'UTC' }) // 22:00 KST
@@ -223,6 +215,7 @@ export class SchedulerService {
 
   private async notifyDiscord(title: string, category: string, videoUrl: string): Promise<void> {
     const webhookUrl = this.config.get<string>('DISCORD_WEBHOOK_URL');
+    this.logger.log(`Discord 알림 시도 (URL 존재: ${!!webhookUrl})`);
     if (!webhookUrl) return;
 
     const categoryEmoji: Record<string, string> = {
@@ -252,9 +245,28 @@ export class SchedulerService {
       const req = protocol.request(
         { hostname: parsed.hostname, path: parsed.pathname + parsed.search, method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } },
-        (res) => { res.resume(); res.on('end', resolve); },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (d: Buffer) => chunks.push(d));
+          res.on('end', () => {
+            if (res.statusCode === 204) {
+              this.logger.log(`Discord 알림 전송 완료 (${res.statusCode})`);
+            } else {
+              this.logger.warn(`Discord 알림 응답 이상: ${res.statusCode} — ${Buffer.concat(chunks).toString().slice(0, 200)}`);
+            }
+            resolve();
+          });
+        },
       );
-      req.on('error', (e) => this.logger.warn(`Discord 알림 실패: ${e.message}`));
+      req.setTimeout(10000, () => {
+        this.logger.warn('Discord 알림 타임아웃 (10s)');
+        req.destroy();
+        resolve();
+      });
+      req.on('error', (e) => {
+        this.logger.warn(`Discord 알림 실패: ${e.message}`);
+        resolve();
+      });
       req.write(payload);
       req.end();
     });

@@ -58,11 +58,11 @@ export class TtsService {
 
     const [response] = await this.googleTts.synthesizeSpeech({
       input: { text },
-      voice: { languageCode: 'ko-KR', name: 'ko-KR-Neural2-B' },
+      voice: { languageCode: 'ko-KR', name: 'ko-KR-Wavenet-D' },
       audioConfig: {
         audioEncoding: 'MP3' as const,
         speakingRate: 1.05,
-        pitch: -1.0,
+        pitch: -2.0,
       },
     });
 
@@ -71,7 +71,7 @@ export class TtsService {
     const duration = await this.getAudioDuration(audioPath);
     this.generateVtt(text, duration, vttPath);
 
-    this.logger.log(`TTS 완료 (Google Neural2-B): ${audioPath}`);
+    this.logger.log(`TTS 완료 (Google Wavenet-D 남성): ${audioPath}`);
     return { audioPath, vttPath };
   }
 

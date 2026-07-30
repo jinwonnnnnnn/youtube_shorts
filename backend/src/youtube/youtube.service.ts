@@ -23,8 +23,7 @@ const CATEGORY_ID_MAP: Record<string, string> = {
   'Life Hacks': '26',      // Howto & Style
   'Quick Facts': '27',     // Education
   'Finance Tips': '22',    // People & Blogs
-  'Health & Fitness': '17', // Sports
-  'Funny Stories': '22',   // People & Blogs
+'Funny Stories': '22',   // People & Blogs
 };
 
 @Injectable()
