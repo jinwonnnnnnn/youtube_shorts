@@ -1,12 +1,13 @@
 # YouTube Shorts 자동화 시스템
 
-AI가 매일 유튜브 쇼츠 영상 **3개**를 자동 생성하고 업로드하는 풀스택 자동화 파이프라인입니다.
+AI가 매일 유튜브 쇼츠 영상 **4개**를 자동 생성하고 업로드하는 풀스택 자동화 파이프라인입니다.
 
 ## 동작 방식
 
 ```
+매일 10:00 KST — 웃긴썰 (아침)
 매일 12:00 KST — 유익한영상
-매일 20:00 KST — 웃긴썰 (Funny Stories)
+매일 20:00 KST — 웃긴썰 (저녁)
 매일 22:00 KST — 이거누구잘못임?
         ↓
 ① CommunityService → 에펨코리아·DC인사이드·보배드림·루리웹·네이트판 등 크롤링 (2시간 캐시)
@@ -14,13 +15,17 @@ AI가 매일 유튜브 쇼츠 영상 **3개**를 자동 생성하고 업로드�
 ② Claude AI → 스크립트/제목/설명/태그 생성 (커뮤니티 시드 + 중복 방지: 채널 기존 영상 50개 비교)
         ↓
 ③ TTS 음성 합성
-   - 웃긴썰·이거누구잘못임?: Google Cloud TTS Wavenet-D (남성, pitch -2.0)
-   - 유익한영상: Edge TTS (ko-KR-HyunsuNeural)
+   - ElevenLabs eleven_multilingual_v2 (Creator 플랜 필요)
+     · Funny Stories → Adam voice (밝고 에너지)
+     · 이거누구잘못임? → Josh voice (차분하고 감성적)
+     · 유익한영상 → Arnold voice (명확하고 신뢰감)
+   - 폴백: 웃긴썰·이거누구잘못임? → Google Cloud TTS Wavenet-D / 유익한영상 → edge-tts HyunsuNeural
         ↓
 ④ Pexels API → 주제 관련 실사 영상 다운로드
         ↓
 ⑤ FFmpeg → 세로 영상(540×960, MP4) 조립
    - 문장 단위 자막 오버레이 (2줄 이내, 자연스러운 읽기 단위)
+   - 배경음악 자동 믹싱 (Kevin MacLeod CC0, 음성 1.0 : 음악 0.12 볼륨)
         ↓
 ⑥ YouTube Data API v3 → #Shorts 업로드 + 커스텀 썸네일 설정
         ↓
@@ -36,23 +41,25 @@ AI가 매일 유튜브 쇼츠 영상 **3개**를 자동 생성하고 업로드�
 | 상태관리 | Zustand + TanStack Query |
 | DB | PostgreSQL (Fly.io managed) |
 | AI 스크립트 | Claude API (claude-sonnet-4-6) |
-| 음성합성 | Google Cloud TTS Wavenet-D (웃긴썰·판결썰) / edge-tts HyunsuNeural (유익한영상) |
+| 음성합성 | ElevenLabs eleven_multilingual_v2 (우선) / Google Cloud TTS Wavenet-D / edge-tts HyunsuNeural (폴백) |
+| 배경음악 | Kevin MacLeod incompetech.com CC BY 3.0 (로컬 캐시 + FFmpeg amix) |
 | 커뮤니티 크롤링 | 에펨코리아·DC인사이드·보배드림·루리웹·클리앙·네이트판 (콘텐츠 소재 발굴) |
 | 영상 배경 | Pexels Video API (실사 footage 자동 다운로드) |
-| 영상조립 | FFmpeg (concat demuxer + libx264) |
+| 영상조립 | FFmpeg (concat demuxer + libx264 + amix 배경음악 믹싱) |
 | 썸네일 | sharp (SVG → JPEG 자동 생성 후 YouTube API로 설정) |
 | 업로드 | YouTube Data API v3 (googleapis) |
 | 스케줄링 | @nestjs/schedule (cron) |
 | 알림 | Discord 웹훅 (업로드 완료 / 재인증 필요 시) |
 | 배포 | Fly.io (backend + postgres) / Vercel (frontend) |
 
-## 업로드 스케줄 (하루 3개)
+## 업로드 스케줄 (하루 4개)
 
 | 시간 (KST) | UTC | 카테고리 | 타겟 | 음성 |
 |-----------|-----|---------|------|------|
-| 12:00 | 03:00 | 유익한영상 | 20-40대 | Edge TTS HyunsuNeural |
-| 20:00 | 11:00 | 웃긴썰 (Funny Stories) | 20-30대 | Google Wavenet-D 남성 |
-| 22:00 | 13:00 | 이거누구잘못임? | 20-30대 | Google Wavenet-D 남성 |
+| 10:00 | 01:00 | 웃긴썰 — 아침 | 20-30대 | ElevenLabs Adam (폴백: Google Wavenet-D) |
+| 12:00 | 03:00 | 유익한영상 | 20-40대 | ElevenLabs Arnold (폴백: edge-tts HyunsuNeural) |
+| 20:00 | 11:00 | 웃긴썰 — 저녁 | 20-30대 | ElevenLabs Adam (폴백: Google Wavenet-D) |
+| 22:00 | 13:00 | 이거누구잘못임? | 20-30대 | ElevenLabs Josh (폴백: Google Wavenet-D) |
 
 ### 카테고리별 포맷
 
@@ -60,7 +67,7 @@ AI가 매일 유튜브 쇼츠 영상 **3개**를 자동 생성하고 업로드�
 - 커뮤니티 베스트글 스타일 1인칭 실화 나레이션
 - 오프닝: "야 나 오늘 진짜 황당한 거 겪었는데"
 - 구조: 내 상황 설명 → 황당한 전개 → 반전/결말
-- 제목 공식: `[장소]에서 겪은 거 실화임? 결말 [감정 반응]`
+- 제목 공식: 30자 이내, `[장소]에서 겪은 거 실화임? 😂`
 - 마무리: "공감되면 좋아요 눌러요~"
 - 소재: DC인사이드, 에펨코리아 핫게, 보배드림 유머 스타일
 
@@ -68,13 +75,32 @@ AI가 매일 유튜브 쇼츠 영상 **3개**를 자동 생성하고 업로드�
 - 연애·데이트 갈등 1인칭 판결 포맷
 - 오프닝: "야 나 진짜 이게 맞는건지 모르겠어서"
 - 구조: 1인칭으로 상황 설명 → 두 입장 공정하게 제시 → "님들 생각은 어때요?"
+- 제목 공식: 30자 이내, `[갈등 상황] 이거누구잘못임? ⚖️`
 - 소재: 데이트 비용, 연락 패턴, 이성친구 갈등, 기념일, SNS 갈등 등
 - 소재 출처: 네이트판, DC 연애갤, 에펨코리아 연애게시판
 
 **유익한영상**
 - 재테크·심리학·과학·역사 꿀팁 정보형
+- 제목 공식: 30자 이내, 구체적 수치 + 충격 사실 포함
 - 첫 문장에 충격/숫자로 시선 잡기, 구체적 수치 2개 이상
 - 마무리: "좋아요와 구독 부탁드려요!"
+
+> **제목 규칙 (공통)**: 30자 이내, 제목에 `#Shorts` 미포함 (설명에만 삽입)
+
+## 배경음악 (MusicService)
+
+파이프라인 실행마다 카테고리에 맞는 Kevin MacLeod CC BY 3.0 트랙을 자동으로 배경에 삽입합니다.
+
+| 카테고리 | 분위기 | 트랙 예시 |
+|---------|--------|---------|
+| Funny Stories | 경쾌·업비트 | Carefree, Monkeys Spinning Monkeys |
+| 이거누구잘못임? | 피아노·감성 | Fluidscape, At Rest |
+| 유익한영상 | 잔잔·집중 | Gymnopedie No 1, At Rest |
+
+- 트랙은 로컬에 캐시되어 반복 다운로드 없이 재사용됩니다
+- FFmpeg `amix` 필터로 음성(1.0) + 음악(0.12) 볼륨 믹싱
+- 영상 설명에 `Music by Kevin MacLeod (incompetech.com)` 자동 포함
+- 배경음악 실패 시 영상 진행에 영향 없음 (음악 없이 계속)
 
 ## 컨텐츠 발굴 (CommunityService)
 
@@ -101,14 +127,15 @@ youtube-short/
 │   ├── src/
 │   │   ├── content/        # Claude AI 스크립트 생성 + 카테고리 정의
 │   │   ├── community/      # 커뮤니티 크롤링 + 시드풀 (컨텐츠 발굴팀)
-│   │   ├── tts/            # Google Wavenet-D / edge-tts 음성 합성
+│   │   ├── music/          # 배경음악 관리 (Kevin MacLeod CC0 다운로드·캐시·믹싱)
+│   │   ├── tts/            # ElevenLabs / Google Wavenet-D / edge-tts 음성 합성
 │   │   ├── footage/        # Pexels API 실사 영상 다운로드 + 프레임 추출
-│   │   ├── video/          # FFmpeg 영상 조립 + 문장 단위 자막 프레임 생성
+│   │   ├── video/          # FFmpeg 영상 조립 + 배경음악 믹싱 + 자막 프레임 생성
 │   │   ├── thumbnail/      # sharp 기반 커스텀 썸네일 생성
 │   │   ├── youtube/        # YouTube Data API 업로드 + OAuth + 채널 조회
 │   │   ├── uploads/        # 업로드 이력 CRUD
 │   │   ├── scheduler/      # cron 스케줄러 + 파이프라인 실행 + Discord 알림
-│   │   ├── analytics/      # 채널 성과 분석
+│   │   ├── analytics/      # 채널 성과 분석 (카테고리별 성과·경쟁사 벤치마킹)
 │   │   ├── trends/         # Google Trends 트렌딩 키워드 수집
 │   │   ├── agent/          # 채널 관리 AI 에이전트
 │   │   └── prisma/         # PrismaService
@@ -116,7 +143,7 @@ youtube-short/
 │   └── fly.toml
 ├── frontend/               # React 대시보드 (Vercel)
 │   └── src/
-│       ├── pages/          # DashboardPage, HistoryPage
+│       ├── pages/          # DashboardPage, HistoryPage, AnalyticsPage
 │       ├── components/     # UploadCard, StatusBadge, Sidebar
 │       ├── hooks/          # useUploads, useSchedulerStatus
 │       └── stores/         # Zustand 상태
@@ -132,13 +159,16 @@ DATABASE_URL=postgresql://...
 # AI
 ANTHROPIC_API_KEY=sk-ant-...
 
+# TTS — ElevenLabs (Creator 플랜 이상 필요, 없으면 Google TTS로 자동 폴백)
+ELEVENLABS_API_KEY=sk_...
+
 # YouTube OAuth
 YOUTUBE_CLIENT_ID=...
 YOUTUBE_CLIENT_SECRET=...
 YOUTUBE_REDIRECT_URI=https://youtube-shorts-jw.fly.dev/youtube/callback
 YOUTUBE_REFRESH_TOKEN=...   # /youtube/auth 인증 후 발급
 
-# Google Cloud TTS (웃긴썰·이거누구잘못임?)
+# Google Cloud TTS (웃긴썰·이거누구잘못임? 폴백용)
 GOOGLE_CREDENTIALS_B64=...  # base64 인코딩된 서비스 계정 JSON
 
 # Pexels (영상 배경)
@@ -230,6 +260,94 @@ fly deploy --app youtube-shorts-jw
 
 DB keepalive 크론 (`DbKeepaliveService`)이 4분마다 `SELECT 1`을 실행하여 Fly.io Postgres 자동 중지를 방지합니다.
 
+## 에이전트 하네스 구조
+
+이 프로젝트는 **오케스트레이터 + 3개의 전문 에이전트**가 실시간으로 협력하는 멀티에이전트 파이프라인입니다.
+
+### 설치 패키지
+
+| 패키지 | 버전 | 역할 |
+|--------|------|------|
+| `@anthropic-ai/sdk` | ^0.39.0 | Claude API — 콘텐츠 생성·분석 에이전트 두뇌 |
+| `@nestjs/websockets` | ^11.1.28 | WebSocket 서버 (에이전트 이벤트 실시간 브로드캐스트) |
+| `@nestjs/platform-socket.io` | ^11.1.28 | Socket.IO 어댑터 |
+| `socket.io` | ^4.8.3 | 프론트엔드 대시보드와 실시간 에이전트 상태 통신 |
+
+### 역할 구조
+
+```
+[SchedulerService — 오케스트레이터]
+  │  cron 트리거 (하루 4회) 또는 수동 POST /scheduler/trigger
+  │
+  ├─→ [ContentService — 컨텐츠 발굴팀]
+  │     Claude claude-sonnet-4-6 호출
+  │     CommunityService 크롤링 소재 + Google Trends + 채널 기존 영상 중복방지
+  │     → 제목/스크립트/태그/설명/Pexels 쿼리 생성
+  │
+  ├─→ [TtsService — 영상제작자 에이전트]
+  │     ElevenLabs → Google Wavenet-D → edge-tts 순서로 폴백
+  │     → MP3 음성 + WebVTT 자막 타이밍 파일 생성
+  │
+  ├─→ [MusicService]
+  │     Kevin MacLeod CC0 트랙 카테고리별 선택 + 로컬 캐시
+  │     → 배경음악 MP3 경로 반환
+  │
+  ├─→ [VideoService — 영상제작자 에이전트]
+  │     FootageService(Pexels) → footage 프레임 추출
+  │     ImageService → 훅 프레임 + 자막 프레임 PNG 생성
+  │     FFmpeg → concat demux + amix(음성+음악) → MP4 조립
+  │
+  ├─→ [YouTubeService — 수익화연구자 에이전트]
+  │     googleapis 업로드 + 썸네일 설정
+  │     쿠팡 파트너스 어필리에이트 블록 설명에 자동 삽입
+  │
+  └─→ Discord 웹훅 알림
+
+[AgentEventsGateway — 이벤트 허브]
+  Socket.IO WebSocket, namespace: /agents
+  emit('agent:event', { agent, status, message, category, result, timestamp })
+  → 프론트엔드 대시보드에서 3개 에이전트 카드 실시간 업데이트
+
+[AnalyticsService — 분석 에이전트]
+  매주 일요일 04:00 KST 또는 온디맨드
+  YouTube Stats API → DB 이력 → Claude 통합 분석
+  → 카테고리별 성과, 경쟁사 벤치마킹, 다음 콘텐츠 추천 5개
+
+[AgentService — 채널 관리 에이전트]
+  Claude Tool Use 루프 (stop_reason=tool_use 동안 반복)
+  도구 5종: search_trending_shorts / get_channel_videos /
+           get_upload_db_history / search_competitor_channels / get_video_details
+  → 주간 채널 분석 보고서(JSON) 반환
+```
+
+### 에이전트 역할 요약
+
+| 에이전트 | 파일 | 역할 |
+|---------|------|------|
+| 오케스트레이터 | `scheduler/scheduler.service.ts` | cron 트리거, 파이프라인 순서 제어, 각 에이전트 호출 |
+| 컨텐츠 발굴팀 | `content/content.service.ts` | Claude로 스크립트·제목·태그 생성, 커뮤니티 소재 주입 |
+| 영상제작자 | `tts/` + `video/` + `footage/` | TTS 합성 → footage 다운로드 → FFmpeg 영상 조립 |
+| 수익화연구자 | `youtube/youtube.service.ts` | YouTube 업로드, 쿠팡 어필리에이트 링크 삽입 |
+| 분석 에이전트 | `analytics/analytics.service.ts` | 성과 분석, 경쟁사 벤치마킹, 콘텐츠 힌트 생성 |
+| 채널 관리 에이전트 | `agent/agent.service.ts` | Claude Tool Use 루프로 YouTube API 자율 탐색·보고 |
+| 이벤트 허브 | `agent-events/agent-events.gateway.ts` | WebSocket으로 에이전트 상태를 프론트에 실시간 브로드캐스트 |
+
+### 실시간 상태 흐름 (WebSocket)
+
+프론트엔드 대시보드는 Socket.IO로 `/agents` 네임스페이스에 접속해 에이전트 상태를 실시간으로 표시합니다.
+
+```
+SchedulerService.runPipeline()
+  agentEvents.emit('content',      'working', 'Google 트렌딩 분석 중...')
+  agentEvents.emit('content',      'done',    '"편의점 알바 실화임??"')
+  agentEvents.emit('production',   'working', '음성 합성 시작...')
+  agentEvents.emit('production',   'working', 'Pexels 영상 소재 검색 중...')
+  agentEvents.emit('monetization', 'working', '쿠팡 링크 삽입 중...')
+  agentEvents.emit('monetization', 'done',    '완료! https://youtu.be/...')
+```
+
+대시보드에서 `content` / `production` / `monetization` 3개 카드가 idle → working → done 으로 색상 변경됩니다.
+
 ## 변경 이력
 
 | 날짜 | 내용 |
@@ -238,9 +356,17 @@ DB keepalive 크론 (`DbKeepaliveService`)이 4분마다 `SELECT 1`을 실행하
 | 2026-08-09 | 카테고리 개편: Finance Tips·Quick Facts → 유익한영상 통합, 이거누구잘못임? 신설 |
 | 2026-08-09 | 웃긴썰·이거누구잘못임? 1인칭 시점 전환, 커뮤니티 크롤링 모듈 추가 |
 | 2026-08-09 | VTT 파싱 버그 수정 (전체 스크립트 한 프레임 쏟아짐), 자막 문장 단위 표시로 변경 |
+| 2026-09-09 | 웃긴썰 하루 2회 업로드 (10:00 KST 아침 추가) → 총 4개/일 |
+| 2026-09-09 | ElevenLabs TTS 통합 (eleven_multilingual_v2, 카테고리별 voice: Adam/Josh/Arnold) |
+| 2026-09-09 | MusicService 추가: Kevin MacLeod CC0 배경음악 자동 삽입 (FFmpeg amix 믹싱) |
+| 2026-09-09 | category DB 저장 버그 수정 (UpdateUploadDto category 누락 → analytics 카테고리 분석 정상화) |
+| 2026-09-09 | 영상 제목 30자 이내 단축, #Shorts 제목에서 제거 (클릭률 최적화) |
+| 2026-09-09 | analytics take 100개로 확대, Dockerfile pnpm@10.28.0 버전 고정 |
 
 ## 주의사항
 
 - YouTube Data API 쿼터: 업로드 1회당 약 1,600 유닛 (기본 10,000/일 → 최대 6회/일)
+- ElevenLabs는 Creator 플랜($22/월) 이상에서 API TTS 사용 가능. 미설정 시 Google TTS / edge-tts로 자동 폴백
 - `.env`, `credentials/` 폴더는 절대 커밋하지 마세요
 - Pexels 영상 배경은 상업적 이용 가능 라이선스입니다
+- Kevin MacLeod 트랙 사용 시 영상 설명에 `Music by Kevin MacLeod (incompetech.com)` 표기 필수 (CC BY 3.0)
