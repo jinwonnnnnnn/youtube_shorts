@@ -14,6 +14,8 @@ export interface VideoAssembleOptions {
   category: string;
   uploadId: string;
   pexelsQuery?: string;
+  script?: string; // Claude 원본 스크립트 — VTT 텍스트 대신 사용 (공백 보장)
+  musicPath?: string;
 }
 
 @Injectable()
@@ -31,11 +33,14 @@ export class VideoService {
   }
 
   async assemble(options: VideoAssembleOptions): Promise<string> {
-    const { audioPath, vttPath, title, category, uploadId, pexelsQuery } = options;
+    const { audioPath, vttPath, title, category, uploadId, pexelsQuery, script, musicPath } = options;
     const outputPath = path.join(this.outputDir, `${uploadId}.mp4`);
     const audioDuration = await this.getAudioDuration(audioPath);
     const vttContent = fs.readFileSync(vttPath, 'utf8');
-    const subtitleChunks = this.parseVttToChunks(vttContent);
+    // script 있으면 스크립트 텍스트(공백 보장) + VTT 타이밍 사용, 없으면 VTT 텍스트 사용
+    const subtitleChunks = script
+      ? this.buildChunksFromScript(script, vttContent, audioDuration)
+      : this.parseVttToChunks(vttContent);
 
     let footagePath: string | null = null;
 
@@ -113,7 +118,7 @@ export class VideoService {
     try {
       // 4. FFmpeg 영상 조립
       this.logger.log('FFmpeg 영상 조립 중...');
-      await this.runFfmpeg(concatListPath, audioPath, outputPath);
+      await this.runFfmpeg(concatListPath, audioPath, outputPath, musicPath);
     } finally {
       // 5. 임시 파일 정리 (성공/실패 무관)
       this.cleanup(allTempFiles);
@@ -160,13 +165,25 @@ export class VideoService {
     fs.writeFileSync(concatListPath, lines.join('\n'), 'utf8');
   }
 
-  private runFfmpeg(concatListPath: string, audioPath: string, outputPath: string): Promise<void> {
-    const args = [
-      '-y',
-      '-f', 'concat',
-      '-safe', '0',
-      '-i', path.resolve(concatListPath),
-      '-i', path.resolve(audioPath),
+  private runFfmpeg(concatListPath: string, audioPath: string, outputPath: string, musicPath?: string): Promise<void> {
+    const args: string[] = ['-y'];
+
+    args.push('-f', 'concat', '-safe', '0', '-i', path.resolve(concatListPath));
+    args.push('-i', path.resolve(audioPath));
+
+    if (musicPath && fs.existsSync(musicPath)) {
+      args.push('-stream_loop', '-1', '-i', path.resolve(musicPath));
+      args.push(
+        '-filter_complex',
+        '[1:a]volume=1.0[voice];[2:a]volume=0.12,afade=t=out:st=0:d=3[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2[aout]',
+        '-map', '0:v',
+        '-map', '[aout]',
+      );
+    } else {
+      args.push('-map', '0:v', '-map', '1:a');
+    }
+
+    args.push(
       '-c:v', 'libx264',
       '-preset', 'fast',
       '-crf', '20',
@@ -176,9 +193,10 @@ export class VideoService {
       '-pix_fmt', 'yuv420p',
       '-movflags', '+faststart',
       path.resolve(outputPath),
-    ];
+    );
 
     return new Promise((resolve, reject) => {
+      this.logger.log(`FFmpeg 실행 (음악: ${musicPath ? 'O' : 'X'})`);
       const proc = spawn('ffmpeg', args);
       const stderr: string[] = [];
 
@@ -195,53 +213,164 @@ export class VideoService {
     });
   }
 
-  private parseVttToChunks(vttContent: string, maxChars = 16): { text: string; start: number; end: number }[] {
+  /**
+   * Claude 스크립트(공백 있음) + VTT 타이밍을 결합해 자막 청크 생성.
+   * edge-tts 한국어 VTT는 공백 없이 전체 문장을 단일 큐에 넣기 때문에
+   * VTT 텍스트 대신 원본 스크립트를 사용해 띄어쓰기를 보장한다.
+   */
+  private buildChunksFromScript(
+    script: string,
+    vttContent: string,
+    totalDuration: number,
+  ): { text: string; start: number; end: number }[] {
     const toSec = (t: string): number => {
       const parts = t.trim().split(':');
       if (parts.length === 3) return +parts[0] * 3600 + +parts[1] * 60 + parseFloat(parts[2]);
       return +parts[0] * 60 + parseFloat(parts[1]);
     };
 
-    // VTT 큐 파싱 — 큐 ID(숫자/문자열)는 무조건 제외, timestamp 이후 텍스트만 추출
-    const cues = vttContent
-      .replace(/^WEBVTT[^\n]*/m, '')
-      .trim()
-      .split(/\n\n+/)
-      .flatMap((block) => {
-        const lines = block.trim().split(/\r?\n/).filter((l) => l.trim());
-        const timeIdx = lines.findIndex((l) => l.includes('-->'));
-        if (timeIdx === -1) return [];
-        const [startStr, endStr] = lines[timeIdx].split(' --> ');
-        const text = lines.slice(timeIdx + 1).join(' ').trim(); // timestamp 이후만
-        if (!text) return [];
-        return [{ start: toSec(startStr), end: toSec(endStr), text }];
-      });
-
-    // 각 큐 텍스트를 maxChars 기준으로 세분화 (단어/문장 단위 VTT 모두 처리)
-    const chunks: { text: string; start: number; end: number }[] = [];
-    for (const cue of cues) {
-      const words = cue.text.split(/\s+/).filter(Boolean);
-      const subGroups: string[] = [];
-      let cur = '';
-      for (const w of words) {
-        if (cur && (cur + w).length > maxChars) {
-          subGroups.push(cur.trim());
-          cur = w + ' ';
-        } else {
-          cur += w + ' ';
-        }
-      }
-      if (cur.trim()) subGroups.push(cur.trim());
-
-      const step = (cue.end - cue.start) / subGroups.length;
-      subGroups.forEach((text, i) => {
-        chunks.push({
-          text,
-          start: cue.start + i * step,
-          end: cue.start + (i + 1) * step,
-        });
-      });
+    // VTT에서 타이밍 경계만 추출 (텍스트 무시)
+    const lines = vttContent.split(/\r?\n/);
+    const cueTimings: { start: number; end: number }[] = [];
+    for (const line of lines) {
+      if (!line.includes('-->')) continue;
+      const [s, e] = line.split(' --> ');
+      cueTimings.push({ start: toSec(s), end: toSec(e) });
     }
+
+    // 스크립트를 어절(공백 기준) 단위로 분리
+    // 공백이 없는 경우(Claude가 띄어쓰기 없이 생성한 경우) → 12자 단위로 강제 분리
+    let words = script.split(/\s+/).filter(Boolean);
+    if (words.length === 0) return [];
+    const avgWordLen = script.replace(/\s/g, '').length / words.length;
+    if (words.length < 4 || avgWordLen > 15) {
+      // 공백 없는 한국어 스크립트 → 12자 단위 강제 분리 (문장부호 앞에서 우선 끊기)
+      const flat = script.replace(/\s+/g, '');
+      words = [];
+      let i = 0;
+      while (i < flat.length) {
+        let end = Math.min(i + 12, flat.length);
+        // 12자 안에 문장부호가 있으면 거기서 끊기
+        const punct = flat.slice(i, end).search(/[.!?。！？…,，]/);
+        if (punct > 0) end = i + punct + 1;
+        words.push(flat.slice(i, end));
+        i = end;
+      }
+    }
+
+    const totalScriptChars = words.reduce((s, w) => s + w.length, 0);
+    const audioDur = cueTimings.length > 0 ? cueTimings[cueTimings.length - 1].end : totalDuration;
+
+    // 각 어절에 비례 타임스탬프 부여
+    const wordTimings: { word: string; start: number; end: number }[] = [];
+    let charPos = 0;
+    for (const word of words) {
+      const startT = (charPos / totalScriptChars) * audioDur;
+      const endT = ((charPos + word.length) / totalScriptChars) * audioDur;
+      wordTimings.push({ word, start: startT, end: endT });
+      charPos += word.length;
+    }
+
+    // 24자(=2줄×12자) 이하로 그룹핑, 문장 끝 즉시 flush
+    const MAX_PHRASE = 24;
+    const SENTENCE_END = /[.!?。！？…]+$/;
+    const chunks: { text: string; start: number; end: number }[] = [];
+    let bufWords: string[] = [];
+    let bufStart = 0;
+    let bufEnd = 0;
+
+    for (const { word, start, end } of wordTimings) {
+      const candidate = [...bufWords, word].join(' ');
+      const isEnd = SENTENCE_END.test(word);
+
+      if (bufWords.length > 0 && candidate.replace(/\s/g, '').length > MAX_PHRASE) {
+        chunks.push({ text: bufWords.join(' '), start: bufStart, end: bufEnd });
+        bufWords = [word];
+        bufStart = start;
+      } else {
+        if (bufWords.length === 0) bufStart = start;
+        bufWords.push(word);
+      }
+      bufEnd = end;
+
+      if (isEnd) {
+        chunks.push({ text: bufWords.join(' '), start: bufStart, end: bufEnd });
+        bufWords = [];
+        bufStart = 0;
+      }
+    }
+    if (bufWords.length > 0) chunks.push({ text: bufWords.join(' '), start: bufStart, end: bufEnd });
+
+    this.logger.log(`자막 청크 ${chunks.length}개 (스크립트 기반, 공백 보장)`);
+    return chunks;
+  }
+
+  private parseVttToChunks(vttContent: string): { text: string; start: number; end: number }[] {
+    const toSec = (t: string): number => {
+      const parts = t.trim().split(':');
+      if (parts.length === 3) return +parts[0] * 3600 + +parts[1] * 60 + parseFloat(parts[2]);
+      return +parts[0] * 60 + parseFloat(parts[1]);
+    };
+
+    // edge-tts VTT는 큐 사이 빈 줄 없음 → \n\n+ split 실패 → line-by-line 파싱
+    const lines = vttContent.split(/\r?\n/);
+    const rawCues: { start: number; end: number; text: string }[] = [];
+
+    for (let i = 0; i < lines.length; i++) {
+      if (!lines[i].includes('-->')) continue;
+      const [startStr, endStr] = lines[i].split(' --> ');
+      const textLines: string[] = [];
+      for (let j = i + 1; j < lines.length; j++) {
+        const next = lines[j].trim();
+        if (!next || next.includes('-->') || /^\d+$/.test(next)) break;
+        textLines.push(next);
+      }
+      // <v Voice>, </v> 등 HTML 태그 제거 + 한글-숫자/영어 경계 공백 보정 (edge-tts 붙여쓰기 대응)
+      const rawText = textLines.join(' ').replace(/<[^>]+>/g, '').trim();
+      const text = rawText
+        .replace(/([가-힣])(\d)/g, '$1 $2')
+        .replace(/(\d)([가-힣])/g, '$1 $2')
+        .replace(/([가-힣])([A-Za-z])/g, '$1 $2')
+        .replace(/([A-Za-z])([가-힣])/g, '$1 $2')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (text) rawCues.push({ start: toSec(startStr), end: toSec(endStr), text });
+    }
+
+    // 인접 큐들을 문장 단위로 묶기 (2줄 × 12자 = 24자 이내)
+    const SENTENCE_END = /[.!?。！？…]+$/;
+    const MAX_PHRASE = 24;
+
+    const chunks: { text: string; start: number; end: number }[] = [];
+    let buf = '';
+    let bufStart = 0;
+    let bufEnd = 0;
+
+    for (const cue of rawCues) {
+      const candidate = buf ? buf + ' ' + cue.text : cue.text;
+      const isEnd = SENTENCE_END.test(cue.text);
+
+      if (buf && candidate.replace(/\s/g, '').length > MAX_PHRASE) {
+        // 현재 버퍼 먼저 flush
+        chunks.push({ text: buf.trim(), start: bufStart, end: bufEnd });
+        buf = cue.text;
+        bufStart = cue.start;
+      } else {
+        buf = candidate;
+        if (!bufStart) bufStart = cue.start;
+      }
+      bufEnd = cue.end;
+
+      // 문장 끝 → 즉시 flush
+      if (isEnd) {
+        chunks.push({ text: buf.trim(), start: bufStart, end: bufEnd });
+        buf = '';
+        bufStart = 0;
+        bufEnd = 0;
+      }
+    }
+    if (buf.trim()) chunks.push({ text: buf.trim(), start: bufStart, end: bufEnd });
+
     return chunks;
   }
 

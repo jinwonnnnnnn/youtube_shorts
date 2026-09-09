@@ -4,7 +4,7 @@ RUN apk add --no-cache python3 make g++
 
 WORKDIR /app
 COPY backend/package.json backend/pnpm-lock.yaml ./
-RUN npm install -g pnpm && pnpm install --frozen-lockfile
+RUN npm install -g pnpm@10.28.0 && pnpm install --frozen-lockfile
 
 COPY backend/prisma ./prisma
 RUN pnpm prisma generate

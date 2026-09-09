@@ -8,11 +8,9 @@ const H = 960;
 const S = W / 1080; // 0.5 — all absolute pixel values scaled by this
 
 const THEME: Record<string, { bg1: string; bg2: string; accent: string; emoji: string }> = {
-  'AI & Technology': { bg1: '#080820', bg2: '#12124a', accent: '#7c6fff', emoji: '🤖' },
-  'Life Hacks':      { bg1: '#061206', bg2: '#0f2a0f', accent: '#44d444', emoji: '💡' },
-  'Quick Facts':     { bg1: '#1a0800', bg2: '#3a1500', accent: '#ff9f00', emoji: '🔥' },
-  'Finance Tips':    { bg1: '#040e1c', bg2: '#0a2040', accent: '#2eaaff', emoji: '💰' },
-'Funny Stories':   { bg1: '#1a0f00', bg2: '#2e1a00', accent: '#ffcc00', emoji: '😂' },
+  '유익한영상':       { bg1: '#001408', bg2: '#002a10', accent: '#00c853', emoji: '💡' },
+  '이거누구잘못임?':  { bg1: '#1a0015', bg2: '#300025', accent: '#ff3399', emoji: '⚖️' },
+  'Funny Stories':    { bg1: '#1a0f00', bg2: '#2e1a00', accent: '#ffcc00', emoji: '😂' },
 };
 
 const HIGHLIGHT_PATTERN = /(\d+(?:\.\d+)?(?:%|배|개|시간|분|초|만|억|원|달러)?|핵심|중요|필수|주의|꿀팁|무료|최고|최대|최소)/g;
@@ -51,10 +49,12 @@ function buildHighlightedText(text: string, accent: string, x: number, y: number
       : `<tspan>${escapeXml(p.text)}</tspan>`,
   ).join('');
 
+  // xml:space="preserve" — librsvg(sharp)가 tspan 경계 공백을 strip하는 버그 방지
   return `
     <text x="${x}" y="${y}" font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif"
       font-size="${fontSize}" font-weight="800" fill="white" text-anchor="middle"
-      stroke="black" stroke-width="${px(6)}" paint-order="stroke">${spans}</text>`;
+      stroke="black" stroke-width="${px(6)}" paint-order="stroke"
+      xml:space="preserve">${spans}</text>`;
 }
 
 function chunkWords(text: string, chunkSize = 4): string[] {
@@ -103,44 +103,55 @@ export class ImageService {
 
   async generateHookFrame(bgPath: string, hookText: string, category: string, outputPath: string): Promise<string> {
     const theme = THEME[category] ?? { accent: '#ffffff', emoji: '✨', bg1: '#000', bg2: '#000' };
-    const lines = this.wrapLine(hookText.replace(/#\S+/g, '').trim(), 13);
-    const lineH = px(100);
-    const fontSize = px(82);
-    const emojiSize = px(180);
-    const centerY = H * 0.42;
+    const clean = hookText.replace(/#\S+/g, '').trim();
+    const lines = this.wrapLine(clean, 11);
+    const fontSize = lines.some(l => l.length > 9) ? px(76) : px(86);
+    const lineH = fontSize + px(14);
+    const totalTextH = lines.length * lineH;
+    const centerY = H * 0.46;
 
     const textBlocks = lines.map((line, i) =>
       buildHighlightedText(
         line, theme.accent, W / 2,
-        centerY - ((lines.length - 1) / 2 - i) * lineH,
+        centerY - totalTextH / 2 + i * lineH + fontSize * 0.8,
         fontSize,
       ),
     ).join('');
 
-    const emojiY = centerY - lines.length * lineH * 0.5 - px(100);
+    const emojiY = centerY - totalTextH / 2 - px(110);
+    const boxY = centerY - totalTextH / 2 - px(20);
+    const boxH = totalTextH + px(40);
 
     const svg = `
 <svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="vignette" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%"   stop-color="black" stop-opacity="0.72"/>
-      <stop offset="35%"  stop-color="black" stop-opacity="0.25"/>
-      <stop offset="65%"  stop-color="black" stop-opacity="0.30"/>
-      <stop offset="100%" stop-color="black" stop-opacity="0.82"/>
+      <stop offset="0%"   stop-color="black" stop-opacity="0.80"/>
+      <stop offset="30%"  stop-color="black" stop-opacity="0.30"/>
+      <stop offset="60%"  stop-color="black" stop-opacity="0.40"/>
+      <stop offset="100%" stop-color="black" stop-opacity="0.88"/>
     </linearGradient>
-    <radialGradient id="emojiGlow" cx="50%" cy="${Math.round(emojiY / H * 100)}%" r="20%">
-      <stop offset="0%"   stop-color="${theme.accent}" stop-opacity="0.35"/>
-      <stop offset="100%" stop-color="${theme.accent}" stop-opacity="0"/>
-    </radialGradient>
+    <linearGradient id="textBox" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="black" stop-opacity="0"/>
+      <stop offset="25%"  stop-color="black" stop-opacity="0.75"/>
+      <stop offset="75%"  stop-color="black" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="black" stop-opacity="0"/>
+    </linearGradient>
   </defs>
   <rect width="${W}" height="${H}" fill="url(#vignette)"/>
-  <rect width="${W}" height="${H}" fill="url(#emojiGlow)"/>
-  <text x="${W / 2}" y="${emojiY}" font-size="${emojiSize}" text-anchor="middle" dominant-baseline="middle">${theme.emoji}</text>
+  <!-- 상단 강조 -->
+  <rect x="0" y="0" width="${W}" height="${px(8)}" fill="${theme.accent}"/>
+  <!-- 이모지 -->
+  <text x="${W / 2}" y="${emojiY}" font-size="${px(160)}" text-anchor="middle" dominant-baseline="auto">${theme.emoji}</text>
+  <!-- 제목 배경 박스 -->
+  <rect x="0" y="${boxY}" width="${W}" height="${boxH}" fill="url(#textBox)"/>
+  <!-- 제목 텍스트 -->
   ${textBlocks}
-  <rect x="${px(60)}" y="${H - px(300)}" width="${W - px(120)}" height="${px(72)}" rx="${px(36)}"
-    fill="${theme.accent}" opacity="0.92"/>
-  <text x="${W / 2}" y="${H - px(300) + px(47)}" font-family="'Noto Sans KR',sans-serif"
-    font-size="${px(30)}" font-weight="700" fill="black" text-anchor="middle">끝까지 보면 알려드림 👇</text>
+  <!-- 하단 CTA 버튼 -->
+  <rect x="${px(50)}" y="${H - px(290)}" width="${W - px(100)}" height="${px(76)}" rx="${px(38)}"
+    fill="${theme.accent}"/>
+  <text x="${W / 2}" y="${H - px(290) + px(50)}" font-family="'Noto Sans KR',sans-serif"
+    font-size="${px(32)}" font-weight="800" fill="black" text-anchor="middle">끝까지 보면 알려드림 👇</text>
 </svg>`.trim();
 
     await sharp(await sharp(bgPath).toBuffer())
@@ -158,18 +169,20 @@ export class ImageService {
   ): Promise<string> {
     const theme = THEME[category] ?? { accent: '#ffffff', emoji: '✨', bg1: '#000', bg2: '#000' };
     const progressWidth = Math.round(W * Math.min(progress, 1));
-    const lines = this.wrapLine(subtitleText, 12);
-    const lineH = px(88);
-    const padV = px(36);
+    // 줄당 최대 12자 (34px 폰트 기준 12*34=408px < 540px 캔버스), 최대 2줄
+    const lines = this.wrapLine(subtitleText, 12).slice(0, 2);
+    const fontSize = px(68); // 34px 고정 — 한글 12자 기준 안전하게 캔버스 내 수용
+    const lineH = fontSize + px(10);
+    const padH = px(28); // 좌우 패딩
+    const padV = px(22); // 상하 패딩
     const boxH = lines.length * lineH + padV * 2;
-    const boxMargin = px(24);
-    // Lower third: above YouTube UI (버튼·채널명 영역 약 280px)
-    const boxY = H - boxH - px(290);
-    const progressBarH = px(8);
-    const progressBarY = boxY - px(18);
+    const boxMargin = px(16);
+    const boxY = H - boxH - px(290); // YouTube UI(하단 ~150px) 위
+    const progressBarH = px(5);
+    const progressBarY = boxY - px(16);
 
     const textElements = lines.map((line, i) =>
-      buildHighlightedText(line, theme.accent, W / 2, boxY + padV + px(52) + i * lineH, px(64)),
+      buildHighlightedText(line, theme.accent, W / 2, boxY + padV + fontSize * 0.88 + i * lineH, fontSize),
     ).join('');
 
     const svg = `
@@ -177,17 +190,19 @@ export class ImageService {
   <defs>
     <linearGradient id="bottomFade" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%"   stop-color="black" stop-opacity="0"/>
-      <stop offset="100%" stop-color="black" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="black" stop-opacity="0.60"/>
     </linearGradient>
   </defs>
-  <rect x="0" y="${boxY - px(60)}" width="${W}" height="${H - boxY + px(60)}" fill="url(#bottomFade)"/>
+  <!-- 하단 페이드 -->
+  <rect x="0" y="${boxY - px(70)}" width="${W}" height="${H - boxY + px(70)}" fill="url(#bottomFade)"/>
+  <!-- 진행 바 배경 + 진행 -->
   <rect x="${boxMargin}" y="${progressBarY}" width="${W - boxMargin * 2}" height="${progressBarH}"
     fill="white" opacity="0.18" rx="${progressBarH / 2}"/>
-  <rect x="${boxMargin}" y="${progressBarY}" width="${Math.max(px(8), progressWidth - boxMargin * 2)}" height="${progressBarH}"
-    fill="${theme.accent}" opacity="0.95" rx="${progressBarH / 2}"/>
-  <rect x="${boxMargin}" y="${boxY}" width="${W - boxMargin * 2}" height="${boxH}" rx="${px(16)}"
-    fill="black" opacity="0.72"/>
-  <rect x="${boxMargin}" y="${boxY}" width="${px(5)}" height="${boxH}" rx="${px(2.5)}" fill="${theme.accent}" opacity="0.9"/>
+  <rect x="${boxMargin}" y="${progressBarY}" width="${Math.max(px(10), progressWidth - boxMargin * 2)}" height="${progressBarH}"
+    fill="${theme.accent}" opacity="0.90" rx="${progressBarH / 2}"/>
+  <!-- 자막 박스 (장식 바 없음, 깔끔한 반투명 배경) -->
+  <rect x="${boxMargin}" y="${boxY}" width="${W - boxMargin * 2}" height="${boxH}" rx="${px(14)}"
+    fill="black" opacity="0.65"/>
   ${textElements}
 </svg>`.trim();
 
@@ -300,12 +315,18 @@ export class ImageService {
   }
 
   private wrapLine(text: string, maxChars: number): string[] {
-    if (text.length <= maxChars) return [text];
+    if (text.replace(/\s/g, '').length <= maxChars) return [text];
     const lines: string[] = [];
     let current = '';
     for (const char of text) {
       current += char;
-      if (current.length >= maxChars && /[\s,。.!?]/.test(char)) {
+      const len = current.replace(/\s/g, '').length;
+      // 구두점·공백에서 우선 분리
+      if (len >= maxChars && /[\s,。.!?，。！？·]/.test(char)) {
+        lines.push(current.trim());
+        current = '';
+      } else if (len > maxChars + 2) {
+        // 공백 없는 한글 연속어도 maxChars+2 초과 시 강제 분리 (캔버스 오버플로 방지)
         lines.push(current.trim());
         current = '';
       }

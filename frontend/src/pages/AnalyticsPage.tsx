@@ -2,26 +2,84 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 
-function StatCard({ label, value }: { label: string; value: string | number }) {
+type VideoPerf = {
+  youtubeId: string;
+  title: string;
+  category: string;
+  views: number;
+  likes: number;
+  comments: number;
+  uploadedAt: string;
+  engagementRate: number;
+  viewsPerDay: number;
+  daysOld: number;
+};
+
+type CompetitorVideo = {
+  title: string;
+  views: number;
+  channelTitle: string;
+  category: string;
+};
+
+type ChannelInsight = {
+  videoCount: number;
+  avgViews: number;
+  avgEngagement: number;
+  bestPostingHour: string;
+  topCategories: { name: string; avgViews: number; avgEngagement: number }[];
+  titlePatterns: string[];
+  contentRecommendations: string[];
+  recommendedTopics: string[];
+  promptHints: string;
+  topCompetitors: CompetitorVideo[];
+  competitorByCategory: Record<string, CompetitorVideo[]>;
+  topVideos: VideoPerf[];
+  analyzedAt: string;
+};
+
+function StatCard({
+  label,
+  value,
+  sub,
+  accent,
+}: {
+  label: string;
+  value: string | number;
+  sub?: string;
+  accent?: boolean;
+}) {
   return (
-    <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+    <div className={`bg-zinc-900 border ${accent ? 'border-violet-700/60' : 'border-zinc-800'} rounded-xl p-4`}>
       <p className="text-xs text-zinc-500 mb-1">{label}</p>
-      <p className="text-2xl font-bold text-white">{value}</p>
+      <p className={`text-xl font-bold ${accent ? 'text-violet-300' : 'text-white'}`}>{value}</p>
+      {sub && <p className="text-xs text-zinc-600 mt-0.5">{sub}</p>}
     </div>
   );
 }
 
+const CATEGORY_COLORS: Record<string, string> = {
+  '웃긴썰': '#f59e0b',
+  '이거누구잘못임?': '#ef4444',
+  '유익한영상': '#22c55e',
+};
+
+function categoryColor(cat: string): string {
+  return CATEGORY_COLORS[cat] ?? '#6366f1';
+}
+
 export function AnalyticsPage() {
   const queryClient = useQueryClient();
-  const [analyzing, setAnalyzing] = useState(false);
+  const [competitorTab, setCompetitorTab] = useState<string>('all');
 
-  const { data: insight, isLoading: insightLoading } = useQuery({
+  const { data: insight, isLoading: insightLoading } = useQuery<ChannelInsight | null>({
     queryKey: ['analytics', 'insight'],
     queryFn: () => api.analytics.insight(),
     refetchInterval: 5 * 60_000,
+    select: (d) => (d && 'videoCount' in d ? (d as ChannelInsight) : null),
   });
 
-  const { data: performances = [], isLoading: perfLoading } = useQuery({
+  const { data: performances = [], isLoading: perfLoading } = useQuery<VideoPerf[]>({
     queryKey: ['analytics', 'performance'],
     queryFn: () => api.analytics.performance(),
     refetchInterval: 5 * 60_000,
@@ -29,40 +87,43 @@ export function AnalyticsPage() {
 
   const analyzeMut = useMutation({
     mutationFn: () => api.analytics.analyze(),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['analytics'] });
-      setAnalyzing(false);
-    },
-    onError: () => setAnalyzing(false),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['analytics'] }),
   });
 
-  const handleAnalyze = () => {
-    setAnalyzing(true);
-    analyzeMut.mutate();
-  };
+  const sortedPerf = [...performances].sort((a, b) => b.viewsPerDay - a.viewsPerDay);
+  const avgViewsPerDay = performances.length
+    ? performances.reduce((s, v) => s + v.viewsPerDay, 0) / performances.length
+    : 0;
 
-  const hasInsight = insight && 'videoCount' in insight;
-  const sorted = [...performances].sort((a, b) => b.views - a.views);
+  // Competitor display
+  const competitorTabs = ['all', ...(insight ? Object.keys(insight.competitorByCategory) : [])];
+  const shownCompetitors: CompetitorVideo[] =
+    insight
+      ? competitorTab === 'all'
+        ? insight.topCompetitors.slice(0, 15)
+        : (insight.competitorByCategory[competitorTab] ?? [])
+      : [];
 
   return (
     <div className="flex-1 overflow-auto bg-zinc-950 p-6">
-      <div className="max-w-5xl mx-auto">
-        <div className="flex items-center justify-between mb-6">
+      <div className="max-w-5xl mx-auto space-y-6">
+        {/* 헤더 */}
+        <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-xl font-bold text-white mb-1">채널 성과 분석</h1>
-            <p className="text-sm text-zinc-500">
-              {hasInsight
+            <h1 className="text-xl font-bold text-white">채널 성과 분석</h1>
+            <p className="text-xs text-zinc-500 mt-0.5">
+              {insight
                 ? `마지막 분석: ${new Date(insight.analyzedAt).toLocaleString('ko-KR')}`
-                : '아직 분석 데이터가 없습니다'}
+                : '아직 분석 데이터가 없습니다 — 아래 버튼으로 분석을 시작하세요'}
             </p>
           </div>
           <button
-            onClick={handleAnalyze}
-            disabled={analyzing || analyzeMut.isPending}
+            onClick={() => analyzeMut.mutate()}
+            disabled={analyzeMut.isPending}
             className="px-4 py-2 bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-sm rounded-lg transition-colors flex items-center gap-2"
           >
-            {analyzing ? (
-              <><span className="animate-spin">⟳</span> 분석 중...</>
+            {analyzeMut.isPending ? (
+              <><span className="animate-spin inline-block">⟳</span> 분석 중 (1~2분)...</>
             ) : (
               '🔍 지금 분석'
             )}
@@ -70,63 +131,97 @@ export function AnalyticsPage() {
         </div>
 
         {/* 요약 통계 */}
-        {hasInsight && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-            <StatCard label="분석된 영상" value={`${insight.videoCount}개`} />
+        {insight && (
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+            <StatCard label="분석 영상" value={`${insight.videoCount}개`} />
             <StatCard label="평균 조회수" value={insight.avgViews.toLocaleString()} />
-            <StatCard label="최고 카테고리" value={insight.topCategories[0]?.name ?? '—'} />
-            <StatCard label="카테고리 수" value={`${insight.topCategories.length}개`} />
+            <StatCard label="평균 좋아요율" value={`${insight.avgEngagement}%`} accent />
+            <StatCard
+              label="최고 업로드 시간"
+              value={insight.bestPostingHour.split('(')[0].trim()}
+              sub={insight.bestPostingHour.match(/\((.+)\)/)?.[1]}
+            />
+            <StatCard
+              label="최고 카테고리"
+              value={insight.topCategories[0]?.name ?? '—'}
+              sub={insight.topCategories[0] ? `${insight.topCategories[0].avgViews.toLocaleString()}회 평균` : undefined}
+            />
           </div>
         )}
 
-        <div className="grid md:grid-cols-2 gap-6 mb-6">
-          {/* AI 인사이트 */}
-          {hasInsight && (
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-              <h2 className="text-sm font-semibold text-violet-400 mb-3">📊 AI 분석 지침</h2>
-              <p className="text-sm text-zinc-300 leading-relaxed mb-4">{insight.promptHints || '—'}</p>
+        {/* 다음 콘텐츠 추천 */}
+        {insight && insight.recommendedTopics.length > 0 && (
+          <div className="bg-zinc-900 border border-amber-700/40 rounded-xl p-5">
+            <h2 className="text-sm font-semibold text-amber-400 mb-3">💡 다음 콘텐츠 추천 (AI 제안)</h2>
+            <div className="space-y-2">
+              {insight.recommendedTopics.map((topic, i) => (
+                <div key={i} className="flex items-start gap-3 p-2.5 bg-zinc-800/50 rounded-lg">
+                  <span className="text-xs text-amber-500 font-bold w-5 shrink-0 pt-0.5">{i + 1}</span>
+                  <p className="text-sm text-zinc-200 leading-relaxed">{topic}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
-              <h3 className="text-xs font-semibold text-zinc-500 mb-2 uppercase tracking-wide">제목 패턴</h3>
-              <ul className="space-y-1 mb-4">
-                {(insight.titlePatterns as string[]).map((p: string, i: number) => (
-                  <li key={i} className="text-xs text-zinc-400 flex gap-2">
-                    <span className="text-violet-500">•</span>{p}
-                  </li>
-                ))}
-              </ul>
+        <div className="grid md:grid-cols-2 gap-6">
+          {/* AI 분석 인사이트 */}
+          {insight && (
+            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 space-y-4">
+              <h2 className="text-sm font-semibold text-violet-400">📊 AI 전략 인사이트</h2>
 
-              <h3 className="text-xs font-semibold text-zinc-500 mb-2 uppercase tracking-wide">개선 제안</h3>
-              <ul className="space-y-1">
-                {(insight.contentRecommendations as string[]).map((r: string, i: number) => (
-                  <li key={i} className="text-xs text-zinc-400 flex gap-2">
-                    <span className="text-green-500">→</span>{r}
-                  </li>
-                ))}
-              </ul>
+              {insight.promptHints && (
+                <p className="text-xs text-zinc-300 leading-relaxed bg-zinc-800/60 rounded-lg p-3">
+                  {insight.promptHints}
+                </p>
+              )}
+
+              <div>
+                <h3 className="text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-2">검증된 제목 패턴</h3>
+                <ul className="space-y-1.5">
+                  {insight.titlePatterns.map((p, i) => (
+                    <li key={i} className="text-xs text-zinc-400 flex gap-2 leading-relaxed">
+                      <span className="text-violet-500 shrink-0">▸</span>{p}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div>
+                <h3 className="text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-2">개선 전략</h3>
+                <ul className="space-y-1.5">
+                  {insight.contentRecommendations.map((r, i) => (
+                    <li key={i} className="text-xs text-zinc-400 flex gap-2 leading-relaxed">
+                      <span className="text-green-500 shrink-0">→</span>{r}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
           )}
 
           {/* 카테고리별 성과 */}
-          {hasInsight && insight.topCategories.length > 0 && (
+          {insight && insight.topCategories.length > 0 && (
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-              <h2 className="text-sm font-semibold text-zinc-400 mb-3">카테고리별 평균 조회수</h2>
-              <div className="space-y-3">
-                {(insight.topCategories as { name: string; avgViews: number }[]).map((cat: { name: string; avgViews: number }, i: number) => {
-                  const max = insight.topCategories[0]?.avgViews || 1;
-                  const pct = Math.round((cat.avgViews / max) * 100);
+              <h2 className="text-sm font-semibold text-zinc-400 mb-4">카테고리별 성과</h2>
+              <div className="space-y-4">
+                {insight.topCategories.map((cat, i) => {
+                  const maxViews = insight.topCategories[0]?.avgViews || 1;
+                  const pct = Math.round((cat.avgViews / maxViews) * 100);
+                  const color = categoryColor(cat.name);
                   return (
                     <div key={cat.name}>
-                      <div className="flex justify-between text-xs mb-1">
-                        <span className="text-zinc-300">{cat.name}</span>
-                        <span className="text-zinc-500">{cat.avgViews.toLocaleString()}회</span>
+                      <div className="flex justify-between text-xs mb-1.5">
+                        <span className="text-zinc-300 font-medium">{cat.name}</span>
+                        <div className="flex gap-3 text-zinc-500">
+                          <span>{cat.avgViews.toLocaleString()}회</span>
+                          <span className="text-green-400">♥ {cat.avgEngagement}%</span>
+                        </div>
                       </div>
-                      <div className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+                      <div className="h-2 bg-zinc-800 rounded-full overflow-hidden">
                         <div
-                          className="h-full rounded-full transition-all"
-                          style={{
-                            width: `${pct}%`,
-                            backgroundColor: i === 0 ? '#7c6fff' : '#3f3f46',
-                          }}
+                          className="h-full rounded-full transition-all duration-500"
+                          style={{ width: `${pct}%`, backgroundColor: color, opacity: i === 0 ? 1 : 0.55 }}
                         />
                       </div>
                     </div>
@@ -137,22 +232,49 @@ export function AnalyticsPage() {
           )}
         </div>
 
-        {/* 경쟁 채널 벤치마킹 */}
-        {hasInsight && insight.topCompetitors && insight.topCompetitors.length > 0 && (
-          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 mb-6">
-            <h2 className="text-sm font-semibold text-amber-400 mb-1">🏆 한국 쇼츠 시장 벤치마킹</h2>
-            <p className="text-xs text-zinc-500 mb-3">조회수 상위 경쟁 영상 — 검증된 제목 공식과 주제를 참고해 콘텐츠 전략에 반영</p>
-            <div className="space-y-2">
-              {(insight.topCompetitors as { title: string; views: number; channelTitle: string; category: string }[])
-                .slice(0, 10)
-                .map((v: { title: string; views: number; channelTitle: string; category: string }, i: number) => (
-                <div key={i} className="flex items-start gap-3 py-2 border-b border-zinc-800 last:border-0">
+        {/* 경쟁 채널 벤치마킹 (카테고리 탭) */}
+        {insight && insight.topCompetitors.length > 0 && (
+          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
+            <div className="flex items-start justify-between mb-3">
+              <div>
+                <h2 className="text-sm font-semibold text-amber-400">🏆 경쟁 채널 벤치마킹</h2>
+                <p className="text-xs text-zinc-600 mt-0.5">한국 쇼츠 시장 상위 영상 — 제목 공식 참고용</p>
+              </div>
+              <div className="flex gap-1.5 flex-wrap justify-end">
+                {competitorTabs.map((tab) => (
+                  <button
+                    key={tab}
+                    onClick={() => setCompetitorTab(tab)}
+                    className={`text-xs px-2.5 py-1 rounded-md transition-colors ${
+                      competitorTab === tab
+                        ? 'bg-amber-600 text-white'
+                        : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'
+                    }`}
+                  >
+                    {tab === 'all' ? '전체' : tab}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-1">
+              {shownCompetitors.map((v, i) => (
+                <div key={i} className="flex items-start gap-3 py-2 border-b border-zinc-800/60 last:border-0">
                   <span className="text-xs text-zinc-600 w-5 shrink-0 pt-0.5">{i + 1}</span>
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs text-white line-clamp-1">{v.title}</p>
-                    <p className="text-xs text-zinc-500 mt-0.5">{v.channelTitle} · {v.views.toLocaleString()}회</p>
+                    <p className="text-xs text-zinc-200 line-clamp-1">{v.title}</p>
+                    <p className="text-xs text-zinc-600 mt-0.5">{v.channelTitle}</p>
                   </div>
-                  <span className="text-xs text-zinc-600 bg-zinc-800 rounded px-1.5 py-0.5 shrink-0">{v.category}</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-xs text-zinc-400 font-medium">{v.views.toLocaleString()}회</span>
+                    {competitorTab === 'all' && (
+                      <span
+                        className="text-xs rounded px-1.5 py-0.5"
+                        style={{ backgroundColor: `${categoryColor(v.category)}22`, color: categoryColor(v.category) }}
+                      >
+                        {v.category}
+                      </span>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -162,45 +284,84 @@ export function AnalyticsPage() {
         {/* 영상별 성과 테이블 */}
         {(perfLoading || insightLoading) ? (
           <div className="text-center text-zinc-600 text-sm py-8">로딩 중...</div>
-        ) : sorted.length > 0 ? (
+        ) : sortedPerf.length > 0 ? (
           <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
-            <div className="px-5 py-3 border-b border-zinc-800">
-              <h2 className="text-sm font-semibold text-zinc-300">영상별 성과 ({sorted.length}개)</h2>
+            <div className="px-5 py-3 border-b border-zinc-800 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-zinc-300">영상별 성과 ({sortedPerf.length}개)</h2>
+              <p className="text-xs text-zinc-600">일당조회수 기준 정렬</p>
             </div>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-zinc-800">
-                  {['순위', '제목', '카테고리', '조회수', '좋아요', '댓글'].map((h) => (
-                    <th key={h} className="px-4 py-2 text-left text-xs text-zinc-500">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-800">
-                {sorted.map((v, i) => (
-                  <tr key={v.youtubeId} className={`hover:bg-zinc-800/50 transition-colors ${i < 3 ? 'bg-violet-950/10' : ''}`}>
-                    <td className="px-4 py-3 text-xs text-zinc-500">
-                      {i < 3 ? ['🥇', '🥈', '🥉'][i] : `${i + 1}`}
-                    </td>
-                    <td className="px-4 py-3 text-white max-w-xs">
-                      <a
-                        href={`https://www.youtube.com/shorts/${v.youtubeId}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="line-clamp-1 hover:text-violet-400 transition-colors"
-                      >
-                        {v.title || '—'}
-                      </a>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="text-xs text-zinc-400 bg-zinc-800 rounded px-2 py-0.5">{v.category}</span>
-                    </td>
-                    <td className="px-4 py-3 text-white font-medium text-xs">{v.views.toLocaleString()}</td>
-                    <td className="px-4 py-3 text-zinc-400 text-xs">{v.likes.toLocaleString()}</td>
-                    <td className="px-4 py-3 text-zinc-400 text-xs">{v.comments.toLocaleString()}</td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-zinc-800">
+                    {['#', '제목', '카테고리', '조회수', '일당', '좋아요율', '경과일'].map((h) => (
+                      <th key={h} className="px-3 py-2 text-left text-xs text-zinc-500 whitespace-nowrap">{h}</th>
+                    ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-zinc-800/60">
+                  {sortedPerf.map((v, i) => {
+                    const aboveAvg = v.viewsPerDay > avgViewsPerDay * 1.2;
+                    const belowAvg = v.viewsPerDay < avgViewsPerDay * 0.5;
+                    return (
+                      <tr
+                        key={v.youtubeId}
+                        className={`hover:bg-zinc-800/40 transition-colors ${
+                          i < 3 ? 'bg-violet-950/10' : ''
+                        }`}
+                      >
+                        <td className="px-3 py-2.5 text-xs text-zinc-500 whitespace-nowrap">
+                          {i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1}
+                        </td>
+                        <td className="px-3 py-2.5 max-w-[200px]">
+                          <a
+                            href={`https://www.youtube.com/shorts/${v.youtubeId}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs text-white hover:text-violet-400 transition-colors line-clamp-1"
+                          >
+                            {v.title || '—'}
+                          </a>
+                        </td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <span
+                            className="text-xs rounded px-1.5 py-0.5"
+                            style={{
+                              backgroundColor: `${categoryColor(v.category)}20`,
+                              color: categoryColor(v.category),
+                            }}
+                          >
+                            {v.category}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-xs text-white font-medium whitespace-nowrap">
+                          {v.views.toLocaleString()}
+                        </td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <span
+                            className={`text-xs font-semibold ${
+                              aboveAvg ? 'text-green-400' : belowAvg ? 'text-red-400' : 'text-zinc-400'
+                            }`}
+                          >
+                            {v.viewsPerDay.toLocaleString()}/일
+                            {aboveAvg && ' ↑'}
+                            {belowAvg && ' ↓'}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <span className={`text-xs ${v.engagementRate >= 3 ? 'text-pink-400' : 'text-zinc-500'}`}>
+                            {v.engagementRate}%
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-xs text-zinc-600 whitespace-nowrap">
+                          {v.daysOld}일
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         ) : (
           <div className="text-center py-12">

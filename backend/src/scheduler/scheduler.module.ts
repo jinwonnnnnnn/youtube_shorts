@@ -10,9 +10,11 @@ import { AgentEventsModule } from '../agent-events/agent-events.module';
 import { TrendsModule } from '../trends/trends.module';
 import { ThumbnailModule } from '../thumbnail/thumbnail.module';
 import { AnalyticsModule } from '../analytics/analytics.module';
+import { CommunityModule } from '../community/community.module';
+import { MusicModule } from '../music/music.module';
 
 @Module({
-  imports: [ContentModule, TtsModule, VideoModule, YoutubeModule, UploadsModule, AgentEventsModule, TrendsModule, ThumbnailModule, AnalyticsModule],
+  imports: [ContentModule, TtsModule, VideoModule, YoutubeModule, UploadsModule, AgentEventsModule, TrendsModule, ThumbnailModule, AnalyticsModule, CommunityModule, MusicModule],
   providers: [SchedulerService],
   controllers: [SchedulerController],
 })

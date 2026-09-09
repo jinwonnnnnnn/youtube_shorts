@@ -15,6 +15,7 @@ export type UpdateUploadDto = Partial<{
   title: string;
   description: string;
   script: string;
+  category: string;
   tags: string[];
   audioPath: string;
   videoPath: string;

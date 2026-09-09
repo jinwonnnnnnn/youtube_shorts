@@ -5,13 +5,10 @@ import Anthropic from '@anthropic-ai/sdk';
 import { YoutubeService } from '../youtube/youtube.service';
 import { UploadsService } from '../uploads/uploads.service';
 
-// 카테고리별 한국 쇼츠 검색 키워드 (벤치마킹용)
 const BENCHMARK_QUERIES: Record<string, string[]> = {
-  'AI & Technology': ['AI 꿀팁 쇼츠', 'ChatGPT 활용법', '생산성 앱 추천'],
-  'Finance Tips':    ['재테크 쇼츠', '주식 투자 팁', '절약 꿀팁 쇼츠'],
-  'Health & Fitness':['다이어트 쇼츠', '운동 루틴 쇼츠', '건강 꿀팁'],
-  'Life Hacks':      ['생활꿀팁 쇼츠', '집안일 꿀팁', '시간절약 팁'],
-  'Quick Facts':     ['잡학지식 쇼츠', '심리학 꿀팁', '놀라운 사실 쇼츠'],
+  '웃긴썰':        ['웃긴썰 쇼츠', '공감썰 쇼츠', '직장 황당 실화', '알바 황당썰'],
+  '이거누구잘못임?': ['이거누구잘못임 쇼츠', '연애갈등 쇼츠', '데이트 썰 쇼츠', '커플 싸움 쇼츠'],
+  '유익한영상':     ['재테크 꿀팁 쇼츠', '심리학 쇼츠', '잡학지식 쇼츠', '생활꿀팁 쇼츠'],
 };
 
 export interface VideoPerformance {
@@ -22,6 +19,9 @@ export interface VideoPerformance {
   likes: number;
   comments: number;
   uploadedAt: string;
+  engagementRate: number; // likes / views * 100
+  viewsPerDay: number;    // 일당 조회수 (기간 정규화)
+  daysOld: number;
 }
 
 export interface CompetitorVideo {
@@ -32,15 +32,19 @@ export interface CompetitorVideo {
 }
 
 export interface ChannelInsight {
-  topCategories: { name: string; avgViews: number }[];
+  topCategories: { name: string; avgViews: number; avgEngagement: number }[];
   titlePatterns: string[];
   contentRecommendations: string[];
+  recommendedTopics: string[];     // 다음 콘텐츠 구체적 제목 제안
+  bestPostingHour: string;         // 가장 조회수 높은 업로드 시간대
   promptHints: string;
   analyzedAt: string;
   videoCount: number;
   avgViews: number;
+  avgEngagement: number;
   topVideos: VideoPerformance[];
-  topCompetitors: CompetitorVideo[]; // 경쟁 채널 상위 영상
+  topCompetitors: CompetitorVideo[];
+  competitorByCategory: Record<string, CompetitorVideo[]>;
 }
 
 @Injectable()
@@ -59,11 +63,9 @@ export class AnalyticsService implements OnModuleInit {
   }
 
   async onModuleInit() {
-    // 서버 시작 후 1분 뒤 첫 분석 (비동기, 실패 무시)
     setTimeout(() => this.analyze().catch(() => {}), 60_000);
   }
 
-  // 매주 월요일 04:00 KST (일요일 19:00 UTC)
   @Cron('0 19 * * 0', { timeZone: 'UTC' })
   async scheduledAnalyze() {
     await this.analyze().catch((e) =>
@@ -72,123 +74,150 @@ export class AnalyticsService implements OnModuleInit {
   }
 
   async analyze(): Promise<ChannelInsight> {
-    this.logger.log('채널 성과 분석 시작 (경쟁 채널 벤치마킹 포함)...');
+    this.logger.log('채널 성과 분석 시작...');
 
-    // 1. DB에서 게시된 영상 목록
-    const uploads = await this.uploads.findAll({ take: 50 });
+    // 1. DB → 게시된 영상 목록
+    const uploads = await this.uploads.findAll({ take: 100 });
     const published = uploads.filter((u) => u.status === 'PUBLISHED' && u.youtubeId);
 
-    // 2. 내 채널 YouTube 통계
+    // 2. YouTube 통계 수집
     let performances: VideoPerformance[] = [];
     let avgViews = 0;
-    let categoryAvg: { name: string; avgViews: number }[] = [];
+    let avgEngagement = 0;
+    let categoryAvg: { name: string; avgViews: number; avgEngagement: number }[] = [];
 
     if (published.length >= 2) {
       const videoIds = published.map((u) => u.youtubeId!).slice(0, 30);
       const statsMap: Record<string, { views: number; likes: number; comments: number }> =
         await this.youtube.getVideoStats(videoIds).catch(() => ({}));
 
-      performances = published.map((u) => ({
-        youtubeId: u.youtubeId!,
-        title: u.title,
-        category: u.category,
-        views: statsMap[u.youtubeId!]?.views ?? 0,
-        likes: statsMap[u.youtubeId!]?.likes ?? 0,
-        comments: statsMap[u.youtubeId!]?.comments ?? 0,
-        uploadedAt: (u.uploadedAt ?? u.createdAt).toString(),
-      }));
+      const now = Date.now();
+      performances = published.map((u) => {
+        const views = statsMap[u.youtubeId!]?.views ?? 0;
+        const likes = statsMap[u.youtubeId!]?.likes ?? 0;
+        const comments = statsMap[u.youtubeId!]?.comments ?? 0;
+        const uploadedAt = (u.uploadedAt ?? u.createdAt).toString();
+        const daysOld = Math.max(1, Math.round((now - new Date(uploadedAt).getTime()) / 86400000));
+        return {
+          youtubeId: u.youtubeId!,
+          title: u.title,
+          category: u.category,
+          views,
+          likes,
+          comments,
+          uploadedAt,
+          engagementRate: views > 0 ? Math.round((likes / views) * 1000) / 10 : 0,
+          viewsPerDay: Math.round(views / daysOld),
+          daysOld,
+        };
+      });
 
       avgViews = performances.reduce((s, v) => s + v.views, 0) / performances.length;
+      avgEngagement = performances.reduce((s, v) => s + v.engagementRate, 0) / performances.length;
 
-      const categoryStats = performances.reduce<Record<string, number[]>>((acc, v) => {
-        if (!acc[v.category]) acc[v.category] = [];
-        acc[v.category].push(v.views);
+      const catStats = performances.reduce<Record<string, { views: number[]; eng: number[] }>>((acc, v) => {
+        if (!acc[v.category]) acc[v.category] = { views: [], eng: [] };
+        acc[v.category].views.push(v.views);
+        acc[v.category].eng.push(v.engagementRate);
         return acc;
       }, {});
-      categoryAvg = Object.entries(categoryStats).map(([name, views]) => ({
+
+      categoryAvg = Object.entries(catStats).map(([name, { views, eng }]) => ({
         name,
         avgViews: Math.round(views.reduce((a, b) => a + b, 0) / views.length),
+        avgEngagement: Math.round((eng.reduce((a, b) => a + b, 0) / eng.length) * 10) / 10,
       })).sort((a, b) => b.avgViews - a.avgViews);
     }
 
     this.performances = performances;
 
-    // 3. 경쟁 채널 벤치마킹 — 카테고리별 한국 쇼츠 상위 영상 수집
+    // 3. 업로드 시간대별 성과 분석
+    const hourBuckets: Record<number, number[]> = {};
+    for (const v of performances) {
+      const h = new Date(v.uploadedAt).getHours();
+      if (!hourBuckets[h]) hourBuckets[h] = [];
+      hourBuckets[h].push(v.views);
+    }
+    const bestHour = Object.entries(hourBuckets).sort((a, b) => {
+      const avgA = a[1].reduce((s, x) => s + x, 0) / a[1].length;
+      const avgB = b[1].reduce((s, x) => s + x, 0) / b[1].length;
+      return avgB - avgA;
+    })[0];
+    const bestPostingHour = bestHour
+      ? `${bestHour[0]}시 (평균 ${Math.round(bestHour[1].reduce((s, x) => s + x, 0) / bestHour[1].length).toLocaleString()}회)`
+      : '데이터 부족';
+
+    // 4. 경쟁 채널 벤치마킹
     this.logger.log('경쟁 채널 쇼츠 검색 중...');
     const allCompetitors: CompetitorVideo[] = [];
-    const competitorByCategory: Record<string, { title: string; views: number; channelTitle: string }[]> = {};
+    const competitorByCategory: Record<string, CompetitorVideo[]> = {};
 
     for (const [category, queries] of Object.entries(BENCHMARK_QUERIES)) {
-      const categoryResults: { title: string; views: number; channelTitle: string }[] = [];
-      for (const query of queries.slice(0, 2)) { // API 쿼터 절약: 쿼리 2개만
-        const results = await this.youtube.searchTopShorts(query, 5);
+      const catResults: CompetitorVideo[] = [];
+      for (const query of queries.slice(0, 2)) {
+        const results = await this.youtube.searchTopShorts(query, 5).catch(() => []);
         for (const r of results) {
-          categoryResults.push({ title: r.title, views: r.views, channelTitle: r.channelTitle });
+          catResults.push({ title: r.title, views: r.views, channelTitle: r.channelTitle, category });
           allCompetitors.push({ title: r.title, views: r.views, channelTitle: r.channelTitle, category });
         }
-        // API 과부하 방지
-        await new Promise((r) => setTimeout(r, 500));
+        await new Promise((r) => setTimeout(r, 400));
       }
-      // 조회수 내림차순 상위 5개만
-      competitorByCategory[category] = categoryResults
-        .sort((a, b) => b.views - a.views)
-        .slice(0, 5);
+      competitorByCategory[category] = catResults.sort((a, b) => b.views - a.views).slice(0, 6);
     }
 
-    const topCompetitors = [...allCompetitors]
-      .sort((a, b) => b.views - a.views)
-      .slice(0, 20);
+    const topCompetitors = [...allCompetitors].sort((a, b) => b.views - a.views).slice(0, 20);
 
-    // 4. Claude 통합 분석 (내 채널 + 경쟁 채널)
-    const sorted = [...performances].sort((a, b) => b.views - a.views);
+    // 5. Claude 통합 분석
+    const sorted = [...performances].sort((a, b) => b.viewsPerDay - a.viewsPerDay);
 
-    const myChannelSection = performances.length >= 2
-      ? `## 내 채널 성과
-총 ${performances.length}개 영상, 평균 조회수 ${Math.round(avgViews).toLocaleString()}회
+    const mySection = performances.length >= 2
+      ? `## 내 채널 (${performances.length}개 영상)
+평균 조회수: ${Math.round(avgViews).toLocaleString()}회 | 평균 좋아요율: ${Math.round(avgEngagement * 10) / 10}%
+최고 업로드 시간: ${bestPostingHour}
 
-상위 영상:
-${sorted.slice(0, 8).map((v, i) =>
-  `${i + 1}. [${v.category}] "${v.title}" — 조회수 ${v.views.toLocaleString()}, 좋아요 ${v.likes}`
+일당조회수 TOP 7 (업로드 기간 정규화):
+${sorted.slice(0, 7).map((v, i) =>
+  `${i + 1}. [${v.category}] "${v.title}"
+     조회수: ${v.views.toLocaleString()} | 일당: ${v.viewsPerDay.toLocaleString()}/일 | 좋아요율: ${v.engagementRate}% | ${v.daysOld}일 경과`
 ).join('\n')}
 
 카테고리별 평균:
-${categoryAvg.map((c) => `- ${c.name}: ${c.avgViews.toLocaleString()}회`).join('\n')}`
-      : '## 내 채널\n아직 게시된 영상이 부족합니다. 경쟁 채널 데이터 중심으로 분석해주세요.';
+${categoryAvg.map((c) => `- ${c.name}: 조회수 ${c.avgViews.toLocaleString()}회, 좋아요율 ${c.avgEngagement}%`).join('\n')}`
+      : '## 내 채널\n게시된 영상이 부족합니다. 경쟁 채널 중심으로 분석해주세요.';
 
-    const competitorSection = Object.entries(competitorByCategory)
-      .map(([cat, videos]) => {
-        if (!videos.length) return null;
-        const topVids = videos.slice(0, 5).map((v) =>
+    const compSection = Object.entries(competitorByCategory)
+      .map(([cat, vids]) => {
+        if (!vids.length) return null;
+        return `[${cat}]\n${vids.slice(0, 4).map((v) =>
           `  - "${v.title}" (${v.channelTitle}) — ${v.views.toLocaleString()}회`
-        ).join('\n');
-        return `[${cat}]\n${topVids}`;
+        ).join('\n')}`;
       })
-      .filter(Boolean)
-      .join('\n\n');
+      .filter(Boolean).join('\n\n');
 
-    const prompt = `당신은 유튜브 쇼츠 전략 컨설턴트입니다. 한국 쇼츠 시장에서 이미 검증된 채널들의 패턴을 분석하여 새 채널의 콘텐츠 전략을 수립해주세요.
+    const prompt = `당신은 한국 유튜브 쇼츠 전략 컨설턴트입니다. 아래 데이터를 분석해 즉시 실행 가능한 콘텐츠 전략을 제시하세요.
 
-${myChannelSection}
+${mySection}
 
-## 한국 쇼츠 시장 벤치마킹 (카테고리별 조회수 상위 영상)
-${competitorSection || '검색 결과 없음'}
+## 경쟁 채널 벤치마킹 (카테고리별 조회수 상위 영상)
+${compSection || '검색 결과 없음'}
 
-**분석 포인트:**
-1. 조회수 높은 경쟁 영상들의 제목 패턴 (숫자, 질문형, 감탄사, 키워드)
-2. 어떤 카테고리/주제가 시장에서 검증되었는가
-3. 내 채널이 벤치마킹해야 할 구체적 전략
-4. 실제로 쓸 수 있는 제목 후크 패턴
+**분석 요청:**
+1. 내 채널에서 일당조회수·좋아요율 기준으로 어떤 카테고리/패턴이 잘 되는지
+2. 경쟁 채널 상위 영상의 제목 공식 (숫자, 감탄사, 질문형, 키워드 등)
+3. 즉시 제작 가능한 구체적인 영상 주제 5가지 (제목까지 완성해서 제시)
+4. 다음 1주일 추천 콘텐츠 전략
 
-JSON만 응답하세요:
+JSON으로만 응답하세요:
 {
-  "titlePatterns": ["검증된 제목 패턴 3~5가지 (예: '숫자+단위+효과' 패턴 등)"],
-  "contentRecommendations": ["경쟁 채널 벤치마킹 기반 구체적 콘텐츠 전략 4~6가지"],
-  "promptHints": "콘텐츠 생성 AI에게 줄 핵심 지침 — 경쟁 채널에서 검증된 제목 공식과 콘텐츠 구조를 구체적으로 명시 (3~4문장)"
+  "titlePatterns": ["검증된 제목 패턴 4~5가지"],
+  "contentRecommendations": ["데이터 기반 구체적 개선 전략 4~6가지"],
+  "recommendedTopics": ["즉시 제작 가능한 완성된 제목 5개 (카테고리 prefix 포함, 예: '[웃긴썰] 퇴근길 지하철에서 생긴 일 실화임?? 결말 충격 😂 #Shorts')"],
+  "promptHints": "콘텐츠 생성 AI에게 줄 핵심 지침 — 검증된 제목 공식과 구조 명시 (3~4문장)"
 }`;
 
     const message = await this.client.messages.create({
       model: 'claude-sonnet-4-6',
-      max_tokens: 1200,
+      max_tokens: 1500,
       messages: [{ role: 'user', content: prompt }],
     });
 
@@ -200,26 +229,23 @@ JSON만 응답하세요:
       topCategories: categoryAvg,
       titlePatterns: json.titlePatterns ?? [],
       contentRecommendations: json.contentRecommendations ?? [],
+      recommendedTopics: json.recommendedTopics ?? [],
+      bestPostingHour,
       promptHints: json.promptHints ?? '',
       analyzedAt: new Date().toISOString(),
       videoCount: performances.length,
       avgViews: Math.round(avgViews),
+      avgEngagement: Math.round(avgEngagement * 10) / 10,
       topVideos: sorted.slice(0, 5),
       topCompetitors,
+      competitorByCategory,
     };
 
     this.insight = insight;
-    this.logger.log(
-      `분석 완료: 내 채널 ${performances.length}개, 경쟁 영상 ${allCompetitors.length}개 수집`,
-    );
+    this.logger.log(`분석 완료: 내 채널 ${performances.length}개, 경쟁 영상 ${allCompetitors.length}개`);
     return insight;
   }
 
-  getInsight(): ChannelInsight | null {
-    return this.insight;
-  }
-
-  getPerformances(): VideoPerformance[] {
-    return this.performances;
-  }
+  getInsight(): ChannelInsight | null { return this.insight; }
+  getPerformances(): VideoPerformance[] { return this.performances; }
 }

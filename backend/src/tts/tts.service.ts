@@ -1,30 +1,95 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TextToSpeechClient } from '@google-cloud/text-to-speech';
-import { spawn } from 'child_process';
 import * as ffmpeg from 'fluent-ffmpeg';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as https from 'https';
+import { spawn } from 'child_process';
+
+const ELEVENLABS_VOICES: Record<string, string> = {
+  'Funny Stories': 'pNInz6obpgDQGcFmaJgB',   // Adam — 밝고 에너지 있는 남성
+  '이거누구잘못임?': 'TxGEqnHWrfWFTfGW9XjX',  // Josh — 차분하고 감성적
+  '유익한영상': 'VR6AewLTigWG4xSOukaG',        // Arnold — 명확하고 신뢰감
+};
+const ELEVENLABS_MODEL = 'eleven_multilingual_v2';
 
 @Injectable()
 export class TtsService {
   private readonly logger = new Logger(TtsService.name);
   private readonly outputDir: string;
   private readonly googleTts: TextToSpeechClient;
+  private readonly elevenLabsKey: string | null;
 
   constructor(private readonly config: ConfigService) {
     this.outputDir = config.get('AUDIO_OUTPUT_DIR', './generated/audio');
     fs.mkdirSync(this.outputDir, { recursive: true });
     this.googleTts = new TextToSpeechClient();
+    this.elevenLabsKey = config.get('ELEVENLABS_API_KEY') ?? null;
   }
 
   async synthesize(text: string, uploadId: string, category?: string): Promise<{ audioPath: string; vttPath: string }> {
-    this.logger.log(`TTS 합성 시작 (${text.length}자)`);
+    this.logger.log(`TTS 합성 시작 (${text.length}자) [${category}]`);
 
-    if (category === 'Funny Stories') {
+    if (this.elevenLabsKey) {
+      try {
+        return await this.synthesizeWithElevenLabs(text, uploadId, category ?? '');
+      } catch (err) {
+        this.logger.warn(`ElevenLabs 실패, Google TTS로 폴백: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    if (category === 'Funny Stories' || category === '이거누구잘못임?') {
       return this.synthesizeWithGoogle(text, uploadId);
     }
     return this.synthesizeWithEdge(text, uploadId);
+  }
+
+  private async synthesizeWithElevenLabs(text: string, uploadId: string, category: string): Promise<{ audioPath: string; vttPath: string }> {
+    const audioPath = path.join(this.outputDir, `${uploadId}.mp3`);
+    const vttPath = path.join(this.outputDir, `${uploadId}.vtt`);
+    const voiceId = ELEVENLABS_VOICES[category] ?? ELEVENLABS_VOICES['Funny Stories'];
+
+    const body = JSON.stringify({
+      text,
+      model_id: ELEVENLABS_MODEL,
+      voice_settings: { stability: 0.45, similarity_boost: 0.75, style: 0.3, use_speaker_boost: true },
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      const req = https.request(
+        {
+          hostname: 'api.elevenlabs.io',
+          path: `/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`,
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'xi-api-key': this.elevenLabsKey!,
+            'Content-Length': Buffer.byteLength(body),
+          },
+        },
+        (res) => {
+          if (res.statusCode !== 200) {
+            const chunks: Buffer[] = [];
+            res.on('data', (d: Buffer) => chunks.push(d));
+            res.on('end', () => reject(new Error(`ElevenLabs ${res.statusCode}: ${Buffer.concat(chunks).toString().slice(0, 200)}`)));
+            return;
+          }
+          const file = fs.createWriteStream(audioPath);
+          res.pipe(file);
+          file.on('finish', () => file.close(() => resolve()));
+          file.on('error', reject);
+        },
+      );
+      req.on('error', reject);
+      req.write(body);
+      req.end();
+    });
+
+    const duration = await this.getAudioDuration(audioPath);
+    this.generateVtt(text, duration, vttPath);
+    this.logger.log(`TTS 완료 (ElevenLabs ${voiceId.slice(0, 8)}..): ${audioPath}`);
+    return { audioPath, vttPath };
   }
 
   private async synthesizeWithEdge(text: string, uploadId: string): Promise<{ audioPath: string; vttPath: string }> {
@@ -59,18 +124,12 @@ export class TtsService {
     const [response] = await this.googleTts.synthesizeSpeech({
       input: { text },
       voice: { languageCode: 'ko-KR', name: 'ko-KR-Wavenet-D' },
-      audioConfig: {
-        audioEncoding: 'MP3' as const,
-        speakingRate: 1.05,
-        pitch: -2.0,
-      },
+      audioConfig: { audioEncoding: 'MP3' as const, speakingRate: 1.05, pitch: -2.0 },
     });
 
     fs.writeFileSync(audioPath, response.audioContent as Buffer);
-
     const duration = await this.getAudioDuration(audioPath);
     this.generateVtt(text, duration, vttPath);
-
     this.logger.log(`TTS 완료 (Google Wavenet-D 남성): ${audioPath}`);
     return { audioPath, vttPath };
   }
@@ -80,25 +139,16 @@ export class TtsService {
     const words = text.split(/\s+/).filter(Boolean);
     const chunks: string[] = [];
     let cur = '';
-
     for (const word of words) {
-      if (cur && (cur + word).length > MAX_CHARS) {
-        chunks.push(cur.trim());
-        cur = word + ' ';
-      } else {
-        cur += word + ' ';
-      }
+      if (cur && (cur + word).length > MAX_CHARS) { chunks.push(cur.trim()); cur = word + ' '; }
+      else { cur += word + ' '; }
     }
     if (cur.trim()) chunks.push(cur.trim());
-
     const totalChars = chunks.reduce((sum, c) => sum + c.length, 0);
     const fmt = (s: number) => {
-      const h = Math.floor(s / 3600);
-      const m = Math.floor((s % 3600) / 60);
-      const sec = (s % 60).toFixed(3);
+      const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = (s % 60).toFixed(3);
       return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(6, '0')}`;
     };
-
     const lines = ['WEBVTT', ''];
     let elapsed = 0;
     for (let i = 0; i < chunks.length; i++) {
@@ -107,7 +157,6 @@ export class TtsService {
       lines.push(`${i + 1}`, `${fmt(elapsed)} --> ${fmt(end)}`, chunks[i], '');
       elapsed = end;
     }
-
     fs.writeFileSync(vttPath, lines.join('\n'), 'utf8');
   }
 

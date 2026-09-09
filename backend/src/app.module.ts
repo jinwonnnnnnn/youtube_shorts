@@ -16,6 +16,8 @@ import { AgentEventsModule } from './agent-events/agent-events.module';
 import { TrendsModule } from './trends/trends.module';
 import { ThumbnailModule } from './thumbnail/thumbnail.module';
 import { AnalyticsModule } from './analytics/analytics.module';
+import { CommunityModule } from './community/community.module';
+import { MusicModule } from './music/music.module';
 
 @Module({
   imports: [
@@ -33,6 +35,8 @@ import { AnalyticsModule } from './analytics/analytics.module';
     TrendsModule,
     ThumbnailModule,
     AnalyticsModule,
+    CommunityModule,
+    MusicModule,
   ],
   controllers: [HealthController],
   providers: [PrismaService, DbKeepaliveService],

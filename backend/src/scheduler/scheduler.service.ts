@@ -12,30 +12,22 @@ import { AgentEventsGateway } from '../agent-events/agent-events.gateway';
 import { TrendsService } from '../trends/trends.service';
 import { ThumbnailService } from '../thumbnail/thumbnail.service';
 import { AnalyticsService } from '../analytics/analytics.service';
+import { CommunityService } from '../community/community.service';
+import { MusicService } from '../music/music.service';
 import { UploadStatus } from '@prisma/client';
 
 // ─── 카테고리별 쿠팡 파트너스 링크 ──────────────────────────────────────────
 // 실제 링크: https://partners.coupang.com 에서 발급 후 교체
 const AFFILIATE_LINKS: Record<string, { label: string; url: string }[]> = {
-  'AI & Technology': [
-    { label: '📘 ChatGPT 활용법 책', url: 'https://link.coupang.com/a/fx3hG5OPCe' },
-    { label: '🎧 노이즈캔슬링 이어폰', url: 'https://link.coupang.com/a/fx3iSvSCgS' },
-    { label: '🖥️ 듀얼모니터', url: 'https://link.coupang.com/a/fx3klGZKVg' },
-  ],
-  'Finance Tips': [
+  '유익한영상': [
     { label: '📗 부의 추월차선', url: 'https://link.coupang.com/a/fx3lDBFEnk' },
     { label: '📙 돈의 심리학', url: 'https://link.coupang.com/a/fx3mHQ5Kns' },
-    { label: '📒 가계부', url: 'https://link.coupang.com/a/fx3nMfkjS0' },
+    { label: '📘 사피엔스', url: 'https://link.coupang.com/a/fx3yGjZCHA' },
   ],
-'Life Hacks': [
-    { label: '🗂️ 케이블 정리함', url: 'https://link.coupang.com/a/fx3pei7AvA' },
-    { label: '🧺 수납 바구니', url: 'https://link.coupang.com/a/fx3qy6FBIW' },
-    { label: '🔌 멀티탭', url: 'https://link.coupang.com/a/fx3wsSZu0W' },
-  ],
-  'Quick Facts': [
-    { label: '📘 넛지', url: 'https://link.coupang.com/a/fx3xHcluWO' },
-    { label: '📗 사피엔스', url: 'https://link.coupang.com/a/fx3yGjZCHA' },
-    { label: '📙 생각에 관한 생각', url: 'https://link.coupang.com/a/fx3zOtfXwG' },
+  '이거누구잘못임?': [
+    { label: '📗 연애의 온도', url: 'https://link.coupang.com/a/fx3xHcluWO' },
+    { label: '📙 관계의 법칙', url: 'https://link.coupang.com/a/fx3zOtfXwG' },
+    { label: '💌 커플 다이어리', url: 'https://link.coupang.com/a/fx3nMfkjS0' },
   ],
   'Funny Stories': [
     { label: '📗 웃긴 에세이 모음', url: 'https://link.coupang.com/a/fx3yGjZCHA' },
@@ -71,24 +63,23 @@ export class SchedulerService {
     private readonly trends: TrendsService,
     private readonly thumbnail: ThumbnailService,
     private readonly analytics: AnalyticsService,
+    private readonly community: CommunityService,
+    private readonly music: MusicService,
   ) {}
 
-  // ─── 카테고리별 최적 업로드 시간 (KST → UTC) + 웃긴썰 고정 ───
+  // ─── 카테고리별 최적 업로드 시간 (KST → UTC) ───
 
-  @Cron('0 10 * * *', { timeZone: 'UTC' }) // 19:00 KST
-  async uploadAiTech() { await this.runPipeline('AI & Technology'); }
+  @Cron('0 1 * * *', { timeZone: 'UTC' })   // 10:00 KST — 웃긴썰(아침)
+  async uploadFunnyMorning() { await this.runPipeline('Funny Stories'); }
 
-  @Cron('0 3 * * *', { timeZone: 'UTC' })  // 12:00 KST
-  async uploadFinance() { await this.runPipeline('Finance Tips'); }
+  @Cron('0 3 * * *', { timeZone: 'UTC' })   // 12:00 KST — 유익한영상
+  async uploadUseful() { await this.runPipeline('유익한영상'); }
 
-@Cron('0 12 * * *', { timeZone: 'UTC' }) // 21:00 KST
-  async uploadLifeHacks() { await this.runPipeline('Life Hacks'); }
-
-  @Cron('0 13 * * *', { timeZone: 'UTC' }) // 22:00 KST
-  async uploadQuickFacts() { await this.runPipeline('Quick Facts'); }
-
-  @Cron('0 11 * * *', { timeZone: 'UTC' }) // 20:00 KST — 웃긴썰 고정
+  @Cron('0 11 * * *', { timeZone: 'UTC' })  // 20:00 KST — 웃긴썰(저녁)
   async uploadFunnyStories() { await this.runPipeline('Funny Stories'); }
+
+  @Cron('0 13 * * *', { timeZone: 'UTC' })  // 22:00 KST — 이거누구잘못임?
+  async uploadJudgment() { await this.runPipeline('이거누구잘못임?'); }
 
   // ─── 파이프라인 실행 ──────────────────────────────────────────────────
 
@@ -134,7 +125,8 @@ export class SchedulerService {
       }
       this.agentEvents.emit('content', 'working', 'Claude가 트렌딩 분석 후 콘텐츠 생성 중...', { category: lockKey });
       const analyticsHints = this.analytics.getInsight()?.promptHints ?? '';
-      const generated = await this.content.generateContent(categoryOverride, recentTitles, googleTrends, analyticsHints);
+      const communitySeeds = await this.community.getSeeds();
+      const generated = await this.content.generateContent(categoryOverride, recentTitles, googleTrends, analyticsHints, communitySeeds);
       this.agentEvents.emit('content', 'done', `완료! "${generated.title}"`, { category: generated.category, result: generated.title });
 
       // 카테고리 맞는 쿠팡 어필리에이트 블록 추가
@@ -145,18 +137,25 @@ export class SchedulerService {
         title: generated.title,
         description: fullDescription,
         script: generated.script,
+        category: generated.category,
         tags: generated.tags,
       });
 
       // ── 영상제작자 에이전트 ──
       this.agentEvents.emit('production', 'working', '음성 합성 시작...', { category: generated.category });
-      const ttsLabel = generated.category === 'Funny Stories' ? 'CLOVA 진호' : 'Edge TTS';
+      const ttsLabel = generated.category === 'Funny Stories' || generated.category === '이거누구잘못임?' ? 'Google Wavenet-D' : 'Edge TTS';
       this.logger.log(`[2/4] ${ttsLabel} - 음성 합성 중...`);
       const { audioPath, vttPath } = await this.tts.synthesize(generated.script, upload.id, generated.category);
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.AUDIO_GENERATED, { audioPath });
       this.agentEvents.emit('production', 'working', 'Pexels 영상 소재 검색 중...', { category: generated.category });
 
       this.logger.log('[3/4] FFmpeg - 영상 조립 중...');
+      let musicPath: string | undefined;
+      try {
+        const mp = await this.music.getMusicPath(generated.category, 60);
+        if (mp) musicPath = mp;
+      } catch { /* 배경음악 실패해도 영상 진행 */ }
+
       const videoPath = await this.video.assemble({
         audioPath,
         vttPath,
@@ -164,6 +163,8 @@ export class SchedulerService {
         category: generated.category,
         uploadId: upload.id,
         pexelsQuery: generated.pexelsQuery,
+        script: generated.script,
+        musicPath,
       });
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.VIDEO_ASSEMBLED, { videoPath });
       this.agentEvents.emit('production', 'done', '영상 조립 완료! YouTube 업로드 중...', { category: generated.category });
@@ -207,6 +208,9 @@ export class SchedulerService {
       const error = err instanceof Error ? err.message : String(err);
       this.logger.error(`파이프라인 실패: ${error}`);
       await this.uploads.updateStatus(upload.id, UploadStatus.FAILED, { errorMessage: error });
+      if (error.includes('invalid_grant')) {
+        await this.notifyDiscordReauth();
+      }
       return { success: false, uploadId: upload.id, error };
     } finally {
       this.running.delete(lockKey);
@@ -219,11 +223,9 @@ export class SchedulerService {
     if (!webhookUrl) return;
 
     const categoryEmoji: Record<string, string> = {
-      'AI & Technology': '🤖',
-      'Finance Tips': '💰',
-      'Health & Fitness': '💪',
-      'Life Hacks': '💡',
-      'Quick Facts': '🔥',
+      '유익한영상': '💡',
+      '이거누구잘못임?': '⚖️',
+      'Funny Stories': '😂',
     };
 
     const payload = JSON.stringify({
@@ -270,6 +272,35 @@ export class SchedulerService {
       req.write(payload);
       req.end();
     });
+  }
+
+  private async notifyDiscordReauth(): Promise<void> {
+    const webhookUrl = this.config.get<string>('DISCORD_WEBHOOK_URL');
+    if (!webhookUrl) return;
+
+    const authUrl = 'https://youtube-shorts-jw.fly.dev/youtube/auth';
+    const payload = JSON.stringify({
+      embeds: [{
+        title: '🔐 YouTube 재인증 필요',
+        description: `refresh_token이 만료됐습니다.\n\n**[👉 여기서 재인증하기](${authUrl})**\n\n인증 후 표시되는 \`refreshToken\` 값을:\n\`\`\`\nfly secrets set YOUTUBE_REFRESH_TOKEN="토큰값" --app youtube-shorts-jw\n\`\`\``,
+        color: 0xff4444,
+        footer: { text: '재인증 전까지 업로드가 중단됩니다' },
+      }],
+    });
+
+    await new Promise<void>((resolve) => {
+      const parsed = new URL(webhookUrl);
+      const req = require('https').request(
+        { hostname: parsed.hostname, path: parsed.pathname + parsed.search, method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } },
+        (res: any) => { res.resume(); res.on('end', resolve); },
+      );
+      req.setTimeout(10000, () => { req.destroy(); resolve(); });
+      req.on('error', () => resolve());
+      req.write(payload);
+      req.end();
+    });
+    this.logger.warn('Discord 재인증 알림 전송 완료');
   }
 
   async retryPipeline(uploadId: string): Promise<{ success: boolean; uploadId?: string; error?: string }> {

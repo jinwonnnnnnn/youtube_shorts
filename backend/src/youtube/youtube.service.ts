@@ -19,11 +19,9 @@ export interface UploadResult {
 
 // YouTube 카테고리 ID 매핑
 const CATEGORY_ID_MAP: Record<string, string> = {
-  'AI & Technology': '28', // Science & Technology
-  'Life Hacks': '26',      // Howto & Style
-  'Quick Facts': '27',     // Education
-  'Finance Tips': '22',    // People & Blogs
-'Funny Stories': '22',   // People & Blogs
+  '유익한영상':       '27', // Education
+  '이거누구잘못임?':  '22', // People & Blogs
+  'Funny Stories':    '22', // People & Blogs
 };
 
 @Injectable()
