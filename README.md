@@ -262,75 +262,177 @@ DB keepalive 크론 (`DbKeepaliveService`)이 4분마다 `SELECT 1`을 실행하
 
 ## 에이전트 하네스 구조
 
-이 프로젝트는 **오케스트레이터 + 3개의 전문 에이전트**가 실시간으로 협력하는 멀티에이전트 파이프라인입니다.
+### Harness 플러그인이란?
 
-### 설치 패키지
+이 프로젝트는 **[revfactory/harness](https://github.com/revfactory/harness)** — Claude Code 마켓플레이스 플러그인(v1.2.0) — 으로 에이전트 팀 아키텍처를 설계했습니다.
+
+Harness는 "하네스 구성해줘" 한 문장으로 도메인 설명을 에이전트 팀 구조로 변환해주는 **팀 아키텍처 팩토리**입니다. 6가지 패턴 중 하나를 골라 에이전트 정의와 스킬을 자동 생성합니다.
+
+```
+/plugin marketplace add revfactory/harness
+/plugin install harness-marketplace
+```
+
+**6가지 아키텍처 패턴:**
+
+| 패턴 | 설명 |
+|------|------|
+| **파이프라인** ← 이 프로젝트 | 순차 의존 작업 (콘텐츠 생성 → TTS → 영상 → 업로드) |
+| 팬아웃/팬인 | 병렬 독립 작업 후 결과 합산 |
+| 전문가 풀 | 상황별 에이전트 선택 호출 |
+| 생성-검증 | 생성 후 품질 검수 루프 |
+| 감독자 | 중앙 에이전트가 동적 분배 |
+| 계층적 위임 | 상위→하위 재귀적 위임 |
+
+이 프로젝트는 **파이프라인 패턴**을 채택했습니다. 오케스트레이터가 각 에이전트를 순서대로 호출하고, 앞 단계 결과가 다음 에이전트의 입력이 됩니다.
+
+---
+
+### 패키지 구성
 
 | 패키지 | 버전 | 역할 |
 |--------|------|------|
-| `@anthropic-ai/sdk` | ^0.39.0 | Claude API — 콘텐츠 생성·분석 에이전트 두뇌 |
+| `@anthropic-ai/sdk` | ^0.39.0 | Claude API — 콘텐츠 생성·채널 분석 에이전트 두뇌 |
 | `@nestjs/websockets` | ^11.1.28 | WebSocket 서버 (에이전트 이벤트 실시간 브로드캐스트) |
 | `@nestjs/platform-socket.io` | ^11.1.28 | Socket.IO 어댑터 |
 | `socket.io` | ^4.8.3 | 프론트엔드 대시보드와 실시간 에이전트 상태 통신 |
 
-### 역할 구조
+---
+
+### 파이프라인 흐름
 
 ```
-[SchedulerService — 오케스트레이터]
-  │  cron 트리거 (하루 4회) 또는 수동 POST /scheduler/trigger
+[SchedulerService — 오케스트레이터]          scheduler/scheduler.service.ts
+  │  cron 4회/일 또는 POST /scheduler/trigger
   │
-  ├─→ [ContentService — 컨텐츠 발굴팀]
+  ├─→ [Agent 1: 컨텐츠 발굴팀]               content/content.service.ts
+  │     community/community.service.ts (커뮤니티 크롤링)
+  │     trends/trends.service.ts (Google Trends)
   │     Claude claude-sonnet-4-6 호출
-  │     CommunityService 크롤링 소재 + Google Trends + 채널 기존 영상 중복방지
-  │     → 제목/스크립트/태그/설명/Pexels 쿼리 생성
+  │     → 제목 / 스크립트 / 태그 / 설명 / Pexels 쿼리
   │
-  ├─→ [TtsService — 영상제작자 에이전트]
-  │     ElevenLabs → Google Wavenet-D → edge-tts 순서로 폴백
-  │     → MP3 음성 + WebVTT 자막 타이밍 파일 생성
+  ├─→ [Agent 2: 영상제작자]
+  │   ├── tts/tts.service.ts                  (TTS 음성 합성)
+  │   ├── music/music.service.ts              (배경음악 선택·캐시)
+  │   ├── footage/footage.service.ts          (Pexels footage 다운로드)
+  │   ├── video/image.service.ts              (자막 프레임 PNG 생성)
+  │   └── video/video.service.ts              (FFmpeg MP4 조립)
+  │     → uploadId.mp4
   │
-  ├─→ [MusicService]
-  │     Kevin MacLeod CC0 트랙 카테고리별 선택 + 로컬 캐시
-  │     → 배경음악 MP3 경로 반환
+  ├─→ [Agent 3: 수익화연구자]                 youtube/youtube.service.ts
+  │     thumbnail/thumbnail.service.ts (썸네일 생성·설정)
+  │     쿠팡 파트너스 어필리에이트 블록 삽입
+  │     → YouTube 업로드 + 썸네일 설정
   │
-  ├─→ [VideoService — 영상제작자 에이전트]
-  │     FootageService(Pexels) → footage 프레임 추출
-  │     ImageService → 훅 프레임 + 자막 프레임 PNG 생성
-  │     FFmpeg → concat demux + amix(음성+음악) → MP4 조립
-  │
-  ├─→ [YouTubeService — 수익화연구자 에이전트]
-  │     googleapis 업로드 + 썸네일 설정
-  │     쿠팡 파트너스 어필리에이트 블록 설명에 자동 삽입
-  │
-  └─→ Discord 웹훅 알림
+  └─→ Discord 웹훅 완료 알림
 
-[AgentEventsGateway — 이벤트 허브]
+[Agent 4: 분석 에이전트]                     analytics/analytics.service.ts
+  매주 일요일 04:00 KST (또는 온디맨드)
+  YouTube Stats API → DB 이력 → Claude 통합 분석
+  → 카테고리별 성과 / 경쟁사 벤치마킹 / 다음 콘텐츠 주제 5개
+
+[Agent 5: 채널 관리 에이전트]                agent/agent.service.ts
+  Claude Tool Use 루프 (stop_reason=tool_use 동안 반복)
+  도구 5종:
+    search_trending_shorts    — 트렌딩 쇼츠 검색
+    get_channel_videos        — 내 채널 영상 + 통계 조회
+    get_upload_db_history     — DB 업로드 이력 분석
+    search_competitor_channels — 경쟁 채널 구독자·영상 수 비교
+    get_video_details         — 특정 영상 상세 통계
+  → 주간 채널 분석 보고서(JSON) 반환
+
+[이벤트 허브]                                agent-events/agent-events.gateway.ts
   Socket.IO WebSocket, namespace: /agents
   emit('agent:event', { agent, status, message, category, result, timestamp })
-  → 프론트엔드 대시보드에서 3개 에이전트 카드 실시간 업데이트
-
-[AnalyticsService — 분석 에이전트]
-  매주 일요일 04:00 KST 또는 온디맨드
-  YouTube Stats API → DB 이력 → Claude 통합 분석
-  → 카테고리별 성과, 경쟁사 벤치마킹, 다음 콘텐츠 추천 5개
-
-[AgentService — 채널 관리 에이전트]
-  Claude Tool Use 루프 (stop_reason=tool_use 동안 반복)
-  도구 5종: search_trending_shorts / get_channel_videos /
-           get_upload_db_history / search_competitor_channels / get_video_details
-  → 주간 채널 분석 보고서(JSON) 반환
+  → 프론트엔드 대시보드 3개 카드 실시간 업데이트 (idle → working → done)
 ```
 
-### 에이전트 역할 요약
+---
 
-| 에이전트 | 파일 | 역할 |
-|---------|------|------|
-| 오케스트레이터 | `scheduler/scheduler.service.ts` | cron 트리거, 파이프라인 순서 제어, 각 에이전트 호출 |
-| 컨텐츠 발굴팀 | `content/content.service.ts` | Claude로 스크립트·제목·태그 생성, 커뮤니티 소재 주입 |
-| 영상제작자 | `tts/` + `video/` + `footage/` | TTS 합성 → footage 다운로드 → FFmpeg 영상 조립 |
-| 수익화연구자 | `youtube/youtube.service.ts` | YouTube 업로드, 쿠팡 어필리에이트 링크 삽입 |
-| 분석 에이전트 | `analytics/analytics.service.ts` | 성과 분석, 경쟁사 벤치마킹, 콘텐츠 힌트 생성 |
-| 채널 관리 에이전트 | `agent/agent.service.ts` | Claude Tool Use 루프로 YouTube API 자율 탐색·보고 |
-| 이벤트 허브 | `agent-events/agent-events.gateway.ts` | WebSocket으로 에이전트 상태를 프론트에 실시간 브로드캐스트 |
+### 에이전트 상세 설명
+
+#### Agent 1 — 컨텐츠 발굴팀
+**파일:** `backend/src/content/content.service.ts`, `community/community.service.ts`, `trends/trends.service.ts`
+
+파이프라인의 첫 번째 에이전트. Claude를 호출해 영상 스크립트와 메타데이터를 생성합니다.
+
+- **입력:** 카테고리 + 최근 업로드 제목(중복 방지) + 커뮤니티 크롤링 소재 + Google Trends
+- **동작:**
+  - `CommunityService`가 에펨코리아·DC인사이드·네이트판 등 8개 커뮤니티를 크롤링해 오늘의 핫 소재를 수집 (2시간 캐시, 실패 시 curated seed pool 폴백)
+  - `TrendsService`가 Google 한국 트렌딩 키워드를 수집
+  - `ContentService`가 카테고리별 전용 프롬프트로 Claude에게 콘텐츠 생성 요청
+  - 테마별 주제 로테이션으로 중복 방지 (키워드 겹침 점수 최소 주제 우선 선택)
+- **출력:** `{ title, description, script, category, tags, pexelsQuery }`
+- **모델:** `claude-sonnet-4-6`, max_tokens 1400
+
+#### Agent 2 — 영상제작자
+**파일:** `backend/src/tts/`, `music/`, `footage/`, `video/`
+
+음성·배경음악·영상을 조립해 최종 MP4를 만드는 에이전트.
+
+**2-1. TtsService — 음성 합성**
+- ElevenLabs `eleven_multilingual_v2` 우선 시도 (Creator 플랜 필요)
+  - Funny Stories → Adam voice / 이거누구잘못임? → Josh / 유익한영상 → Arnold
+- 실패 시 Google Cloud TTS `ko-KR-Wavenet-D` (남성, pitch -2.0, rate 1.05) 폴백
+- 유익한영상은 `edge-tts ko-KR-HyunsuNeural` 폴백
+- 출력: `uploadId.mp3` + `uploadId.vtt` (자막 타이밍)
+
+**2-2. MusicService — 배경음악**
+- 카테고리별 Kevin MacLeod CC0 트랙 무작위 선택
+- 로컬 캐시 (`generated/audio/music_cache/`) — 반복 다운로드 없음
+- 다운로드 실패 시 배경음악 없이 영상 계속 진행
+
+**2-3. FootageService + VideoService — 영상 조립**
+- Pexels API로 `pexelsQuery` 기반 실사 footage 다운로드
+- `ImageService`가 footage 프레임마다 자막 오버레이 PNG 생성 (훅 프레임 1장 + 자막 프레임 N장)
+- FFmpeg concat demuxer로 PNG 시퀀스 → MP4 조립
+- FFmpeg `amix` 필터로 음성(1.0) + 배경음악(0.12) 믹싱
+- Pexels 실패 시 정적 그라데이션 배경으로 폴백
+
+#### Agent 3 — 수익화연구자
+**파일:** `backend/src/youtube/youtube.service.ts`, `thumbnail/thumbnail.service.ts`
+
+완성된 MP4를 YouTube에 올리고 수익화 요소를 삽입합니다.
+
+- **YouTube 업로드:** googleapis `videos.insert` — 제목/설명/태그/카테고리 설정
+- **썸네일:** sharp로 SVG → JPEG 생성 후 `thumbnails.set` API로 설정
+- **쿠팡 파트너스:** 카테고리별 추천 상품 링크 3개를 영상 설명에 자동 삽입
+- **재인증 감지:** `invalid_grant` 에러 발생 시 Discord로 재인증 안내 자동 발송
+
+#### Agent 4 — 분석 에이전트
+**파일:** `backend/src/analytics/analytics.service.ts`
+
+채널 성과를 분석하고 다음 콘텐츠 방향을 제시합니다.
+
+- **실행 주기:** 매주 일요일 04:00 KST (자동) + 서버 기동 후 1분 (초기 분석) + 온디맨드
+- **동작:**
+  1. DB에서 최근 100개 업로드 이력 조회
+  2. YouTube Stats API로 조회수·좋아요·댓글 수집
+  3. 일당조회수(= 조회수 ÷ 게시일수)로 성과 정규화
+  4. 카테고리별 평균 성과 계산
+  5. 경쟁 채널 벤치마킹 (카테고리별 쿼리 3개, 상위 쇼츠 검색)
+  6. Claude에게 데이터 전달 → 제목 패턴·개선 전략·추천 주제 5개·프롬프트 힌트 생성
+- **출력:** `ChannelInsight` — 다음 콘텐츠 생성 시 `analyticsHints`로 ContentService에 주입
+
+#### Agent 5 — 채널 관리 에이전트 (Tool Use)
+**파일:** `backend/src/agent/agent.service.ts`, `agent/tools/youtube.tools.ts`
+
+Claude의 **Tool Use** 기능을 활용해 YouTube API를 자율적으로 탐색하고 보고서를 작성합니다.
+
+- **특징:** Claude가 필요한 도구를 스스로 선택하고 결과를 보며 다음 도구를 결정하는 **에이전트 루프**
+- **루프 구조:**
+  ```
+  Claude 호출 → stop_reason=tool_use → 도구 실행 → 결과 전달 → Claude 재호출
+                → stop_reason=end_turn → 최종 JSON 보고서 반환
+  ```
+- **도구 5종:**
+  - `search_trending_shorts` — 키워드별 트렌딩 쇼츠 검색
+  - `get_channel_videos` — 내 채널 영상 목록 + 구독자·조회수 통계
+  - `get_upload_db_history` — DB 카테고리별 성공률 분석
+  - `search_competitor_channels` — 경쟁 채널 구독자·영상 수 비교
+  - `get_video_details` — 특정 영상 조회수·좋아요·태그 상세 조회
+
+---
 
 ### 실시간 상태 흐름 (WebSocket)
 
@@ -346,7 +448,7 @@ SchedulerService.runPipeline()
   agentEvents.emit('monetization', 'done',    '완료! https://youtu.be/...')
 ```
 
-대시보드에서 `content` / `production` / `monetization` 3개 카드가 idle → working → done 으로 색상 변경됩니다.
+대시보드에서 `content` / `production` / `monetization` 3개 카드가 **idle → working → done** 순으로 색상이 변경됩니다.
 
 ## 변경 이력
 
