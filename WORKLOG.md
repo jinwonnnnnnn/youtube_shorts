@@ -5,6 +5,17 @@
 
 ---
 
+## 2026-10-02 — Vercel 배포 실패 수정
+
+### frontend 빌드 오류 (vite: command not found → ERR_INVALID_THIS)
+- **문제**: Vercel 배포 시 `vite: command not found` 또는 `ERR_PNPM_META_FETCH_FAIL: ERR_INVALID_THIS`
+- **원인 1**: Vercel Root Directory가 레포 루트로 설정 → `frontend/vercel.json` 미인식 → framework 자동 감지로 `vite build` 직접 실행
+- **원인 2**: pnpm이 npm registry fetch 시 Vercel 빌드 환경 Node.js의 undici URLSearchParams 버그로 `ERR_INVALID_THIS` 발생 (pnpm@10.28.0 + corepack 모두 동일)
+- **해결**: 루트에 `vercel.json` 추가 + buildCommand를 npm으로 전환 (`cd frontend && npm install && npm run build`) — npm은 해당 undici 버그 없음
+- **결과**: `frontend/package.json`에 `packageManager: pnpm@10.28.0` 추가 (로컬 개발용 유지)
+
+---
+
 ## 2026-10-01 — 크롤링 전면 교체 + 비주얼 개선
 
 ### 크롤링
