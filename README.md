@@ -10,9 +10,9 @@ AI가 매일 유튜브 쇼츠 영상 **1개** (고품질 전략)를 자동 생�
 ① CommunityService → DC인사이드·보배드림·클리앙 크롤링 (2시간 캐시, 실패 시 seed pool 폴백)
         ↓
 ② Claude AI 2단계 생성 (Haiku 기획 → Opus 집필)
-   Step 1: claude-haiku-4-5 → 스토리 컨셉 3개 기획 [{situation, hook, twist}]
-   Step 2: claude-opus-4-8  → 컨셉 기반 완성 스크립트·제목·태그 생성
-   중복 방지: 채널 기존 영상 50개 비교 (한국어 prefix 추출 + 형태소 겹침 점수)
+   Step 1: claude-haiku-4-5-20251001 → 스토리 컨셉 3개 기획 [{situation, hook, twist}]
+   Step 2: claude-opus-4-8           → 컨셉 기반 완성 스크립트·제목·태그 생성
+   중복 방지: 채널 기존 영상 50개 + DB 이력 20개 수집 → pickSubTopic 스코어링 후 상위 15개를 프롬프트에 포함
         ↓
 ③ TTS 음성 합성
    - ElevenLabs eleven_multilingual_v2 (Creator 플랜 필요)
@@ -242,7 +242,7 @@ PENDING → SCRIPT_GENERATED → AUDIO_GENERATED → VIDEO_ASSEMBLED → UPLOADI
 
 ## 중복 방지
 
-파이프라인 시작 시 채널 기존 영상 최대 50개 제목 + DB 이력 20개를 Claude 프롬프트에 포함합니다.
+파이프라인 시작 시 채널 기존 영상 최대 50개 + DB 이력 20개를 수집해 `pickSubTopic` 스코어링에 전달, Claude 프롬프트에는 상위 15개를 포함합니다.
 
 한국어 형태소 분석 없이도 겹침을 탐지하기 위해 **prefix 추출 방식**을 사용합니다.
 - 예: "자전거로" → {"자전거로", "자전", "자전거"} 생성 후 기존 제목의 키워드 셋과 교집합 계산
@@ -398,7 +398,7 @@ media-engineer가 music.service.ts, video.service.ts 수정 → 완료 보고
                        ║         platform-engineer 관할 (인프라·스케줄링)    ║
                        ╠══════════════════════════════════════════════════╣
 [SchedulerService — 오케스트레이터]          scheduler/scheduler.service.ts
-  │  cron 4회/일 또는 POST /scheduler/trigger
+  │  cron 1회/일 (Funny Stories 월~금·일 / 이거누구잘못임? 토) 또는 POST /scheduler/trigger
   │                     ╚══════════════════════════════════════════════════╝
   │
   │  ╔═══════════════════════════════════════╗
@@ -466,12 +466,12 @@ media-engineer가 music.service.ts, video.service.ts 수정 → 완료 보고
 
 - **입력:** 카테고리 + 최근 업로드 제목(중복 방지) + 커뮤니티 크롤링 소재 + Google Trends
 - **동작:**
-  - `CommunityService`가 에펨코리아·DC인사이드·네이트판 등 8개 커뮤니티를 크롤링해 오늘의 핫 소재를 수집 (2시간 캐시, 실패 시 curated seed pool 폴백)
+  - `CommunityService`가 DC인사이드·보배드림·클리앙·에펨코리아(430차단) 7개 소스를 크롤링해 오늘의 핫 소재를 수집 (2시간 캐시, 실패 시 curated seed pool 폴백)
   - `TrendsService`가 Google 한국 트렌딩 키워드를 수집
   - `ContentService`가 카테고리별 전용 프롬프트로 Claude에게 콘텐츠 생성 요청
   - 테마별 주제 로테이션으로 중복 방지 (키워드 겹침 점수 최소 주제 우선 선택)
 - **출력:** `{ title, description, script, category, tags, pexelsQuery }`
-- **모델:** Step 1 `claude-haiku-4-5` (컨셉 기획, max_tokens 800) → Step 2 `claude-opus-4-8` (완성 집필, max_tokens 1600)
+- **모델:** Step 1 `claude-haiku-4-5-20251001` (컨셉 기획, max_tokens 800) → Step 2 `claude-opus-4-8` (완성 집필, max_tokens 1600)
 
 #### Agent 2 — 영상제작자 `[담당: media-engineer]`
 **파일:** `backend/src/tts/`, `music/`, `footage/`, `video/`
@@ -585,6 +585,7 @@ SchedulerService.runPipeline()
 | 2026-09-30 | 제목 패턴 7종 다양화, "결말 충격" 금지, 댓글 유도 CTA 추가 |
 | 2026-10-01 | 크롤러 전면 교체: gzip 디코딩 추가, DC인사이드 모바일 + 클리앙 패턴 실적용 → 웃긴썰 32개/판결 8개 실크롤 |
 | 2026-10-01 | 비주얼 개편: 다크 배경 → 흰 배경(#fafafa) 커뮤니티 카드, Twemoji 210px 중앙, 카테고리 컬러 태그, 따옴표 장식 |
+| 2026-10-02 | frontend/package.json `packageManager: pnpm@10.28.0` 추가 — Vercel npm 오감지·vite not found 오류 수정 |
 
 ## 주의사항
 
