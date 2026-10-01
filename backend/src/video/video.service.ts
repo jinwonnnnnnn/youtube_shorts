@@ -4,7 +4,7 @@ import { spawn } from 'child_process';
 import * as ffmpeg from 'fluent-ffmpeg';
 import * as fs from 'fs';
 import * as path from 'path';
-import { ImageService } from './image.service';
+import { ImageService, STORY_CATEGORIES } from './image.service';
 import { FootageService } from '../footage/footage.service';
 
 export interface VideoAssembleOptions {
@@ -44,8 +44,10 @@ export class VideoService {
 
     let footagePath: string | null = null;
 
-    // 1. Pexels footage 시도
-    if (pexelsQuery) {
+    // 1. 스토리 카테고리는 텍스트 중심 스타일 — Pexels 불필요
+    const isStoryCategory = STORY_CATEGORIES.includes(category);
+
+    if (pexelsQuery && !isStoryCategory) {
       try {
         this.logger.log(`Pexels 영상 소재 다운로드 중... (query: ${pexelsQuery})`);
         footagePath = await this.footage.downloadFootage(pexelsQuery, audioDuration + 10, this.outputDir, uploadId);
@@ -54,6 +56,8 @@ export class VideoService {
         this.logger.warn(`Pexels 다운로드 실패, 정적 배경으로 폴백: ${err instanceof Error ? err.message : String(err)}`);
         footagePath = null;
       }
+    } else if (isStoryCategory) {
+      this.logger.log(`[${category}] 스토리 스타일 — 텍스트 중심 배경 사용`);
     }
 
     let frames: { framePath: string; start: number; end: number }[];

@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as https from 'https';
 import * as http from 'http';
+import * as zlib from 'zlib';
 
 // ─── 웃긴썰 시드 풀 (에펨코리아/DC인사이드/보배드림/루리웹 스타일) ─────────────
 const FUNNY_SEED_POOL: string[] = [
@@ -117,54 +118,66 @@ interface SeedCache extends CrawlResult {
 }
 
 // 크롤링 대상 커뮤니티 설정
+// Priority: DC인사이드 > 보배드림 > 클리앙 > 에펨코리아
+const UA_MOBILE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+const UA_DESKTOP = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
 const COMMUNITY_SOURCES = [
   {
-    name: '에펨코리아 핫게',
-    url: 'https://www.fmkorea.com/best',
+    name: 'DC인사이드 베스트',
+    url: 'https://m.dcinside.com/board/dcbest',
     type: 'funny' as const,
-    titlePattern: /<h3[^>]*class="[^"]*title[^"]*"[^>]*>\s*(?:<[^>]+>)*([^<]{8,80})(?:<\/[^>]+>)*\s*<\/h3>/g,
+    titlePattern: /<span class="subjectin">(?:<b>[^<]*<\/b>\s*)?([가-힣a-zA-Z0-9][^<\n]{7,70})<\/span>/g,
+    captureGroup: 1,
+    ua: UA_MOBILE,
   },
   {
-    name: '에펨코리아 연애',
-    url: 'https://www.fmkorea.com/index.php?mid=love&sort_index=pop&order_type=desc',
+    name: 'DC인사이드 연애',
+    url: 'https://m.dcinside.com/board/lovelove',
     type: 'judgment' as const,
-    titlePattern: /<h3[^>]*class="[^"]*title[^"]*"[^>]*>\s*(?:<[^>]+>)*([^<]{8,80})(?:<\/[^>]+>)*\s*<\/h3>/g,
-  },
-  {
-    name: 'DC 베스트 갤러리',
-    url: 'https://gall.dcinside.com/board/lists/?id=dcbest',
-    type: 'funny' as const,
-    titlePattern: /class="gall_tit[^"]*"[^>]*>\s*<a[^>]*>([^<]{8,80})<\/a>/g,
-  },
-  {
-    name: 'DC 연애갤',
-    url: 'https://gall.dcinside.com/board/lists/?id=lounge_love',
-    type: 'judgment' as const,
-    titlePattern: /class="gall_tit[^"]*"[^>]*>\s*<a[^>]*>([^<]{8,80})<\/a>/g,
+    titlePattern: /<span class="subjectin">(?:<b>[^<]*<\/b>\s*)?([가-힣a-zA-Z0-9][^<\n]{7,70})<\/span>/g,
+    captureGroup: 1,
+    ua: UA_MOBILE,
   },
   {
     name: '보배드림 유머',
     url: 'https://www.bobaedream.co.kr/list?code=humor',
     type: 'funny' as const,
     titlePattern: /<a[^>]*class="[^"]*subject[^"]*"[^>]*>([^<]{8,80})<\/a>/g,
+    captureGroup: 1,
+    ua: UA_DESKTOP,
   },
   {
-    name: '루리웹 베스트',
-    url: 'https://bbs.ruliweb.com/community/board/300143',
+    name: '보배드림 자유',
+    url: 'https://www.bobaedream.co.kr/list?code=freeb',
     type: 'funny' as const,
-    titlePattern: /class="subject_text[^"]*"[^>]*>([^<]{8,80})<\/a>/g,
-  },
-  {
-    name: '네이트판 연애',
-    url: 'https://pann.nate.com/talk/c_love',
-    type: 'judgment' as const,
-    titlePattern: /<a[^>]*class="[^"]*pann-thum__tit[^"]*"[^>]*>([^<]{8,80})<\/a>/g,
+    titlePattern: /<a[^>]*class="[^"]*subject[^"]*"[^>]*>([^<]{8,80})<\/a>/g,
+    captureGroup: 1,
+    ua: UA_DESKTOP,
   },
   {
     name: '클리앙 모두의공원',
-    url: 'https://www.clien.net/service/board/park?od=T31&po=0',
+    url: 'https://m.clien.net/service/board/park?od=T31&po=0',
     type: 'funny' as const,
-    titlePattern: /class="[^"]*list-subject[^"]*"[^>]*>\s*<span[^>]*>([^<]{8,80})<\/span>/g,
+    titlePattern: /data-role="list-title-text" title="([^"]{8,80})"/g,
+    captureGroup: 1,
+    ua: UA_MOBILE,
+  },
+  {
+    name: '에펨코리아 유머',
+    url: 'https://www.fmkorea.com/humor',
+    type: 'funny' as const,
+    titlePattern: /href="\/(\d+)"[^>]*>([^<&]{8,80})</g,
+    captureGroup: 2,
+    ua: UA_DESKTOP,
+  },
+  {
+    name: '에펨코리아 핫게',
+    url: 'https://www.fmkorea.com/best',
+    type: 'funny' as const,
+    titlePattern: /href="\/(\d+)"[^>]*>([^<&]{8,80})</g,
+    captureGroup: 2,
+    ua: UA_DESKTOP,
   },
 ];
 
@@ -188,13 +201,22 @@ export class CommunityService {
     return { funny, judgment };
   }
 
+  private decodeHtmlEntities(text: string): string {
+    return text
+      .replace(/&quot;/g, '"').replace(/&#34;/g, '"')
+      .replace(/&amp;/g, '&').replace(/&#38;/g, '&')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&apos;/g, "'").replace(/&#39;/g, "'")
+      .replace(/&nbsp;/g, ' ').replace(/&#\d+;/g, '');
+  }
+
   private async crawlAll(): Promise<CrawlResult> {
     const funny: string[] = [];
     const judgment: string[] = [];
 
     const results = await Promise.allSettled(
       COMMUNITY_SOURCES.map(async (src) => {
-        const titles = await this.crawlSite(src.url, src.titlePattern, src.name);
+        const titles = await this.crawlSite(src.url, src.titlePattern, src.name, src.captureGroup ?? 1, src.ua);
         return { type: src.type, titles };
       }),
     );
@@ -209,25 +231,32 @@ export class CommunityService {
     return { funny: [...new Set(funny)], judgment: [...new Set(judgment)] };
   }
 
-  private async crawlSite(url: string, pattern: RegExp, siteName: string): Promise<string[]> {
+  private async crawlSite(url: string, pattern: RegExp, siteName: string, captureGroup = 1, ua?: string): Promise<string[]> {
     try {
-      const html = await this.fetchHtml(url);
+      const html = await this.fetchHtml(url, ua);
       pattern.lastIndex = 0;
       const matches = [...html.matchAll(pattern)];
       const titles = matches
-        .map(m => m[1].trim().replace(/\s+/g, ' '))
+        .map(m => this.decodeHtmlEntities((m[captureGroup] ?? m[1]).trim().replace(/\s+/g, ' ')))
         .filter(t =>
           t.length >= 8 &&
           t.length <= 80 &&
           !t.includes('광고') &&
           !t.includes('공지') &&
           !t.includes('[공지]') &&
-          !/^(Login|Sign|회원가입|로그인)/.test(t),
+          !t.includes('이용 안내') &&
+          !t.includes('이용규칙') &&
+          !t.includes('운영 규정') &&
+          !t.includes('운영자') &&
+          !/^(Login|Sign|회원가입|로그인|\d+$)/.test(t) &&
+          !/(야동|섹스|떡치|물고빨|성관계|야설|음란|포르노|불법)/i.test(t),
         )
-        .slice(0, 6);
+        .slice(0, 8);
 
       if (titles.length > 0) {
         this.logger.log(`[${siteName}] ${titles.length}개 제목 파싱`);
+      } else {
+        this.logger.warn(`[${siteName}] 제목 0개 (HTML len=${html.length})`);
       }
       return titles;
     } catch (err) {
@@ -236,36 +265,53 @@ export class CommunityService {
     }
   }
 
-  private fetchHtml(url: string): Promise<string> {
+  private fetchHtml(url: string, ua?: string): Promise<string> {
     return new Promise((resolve, reject) => {
       const parsed = new URL(url);
       const lib = parsed.protocol === 'https:' ? https : http;
+      const userAgent = ua ?? UA_DESKTOP;
 
       const req = lib.get(
         {
           hostname: parsed.hostname,
           path: parsed.pathname + parsed.search,
           headers: {
-            'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'Accept-Language': 'ko-KR,ko;q=0.9,en;q=0.8',
-            'Accept-Encoding': 'identity',
+            'User-Agent': userAgent,
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+            'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
+            'Accept-Encoding': 'gzip, deflate, br',
             'Cache-Control': 'no-cache',
+            'Pragma': 'no-cache',
+            'Referer': `https://${parsed.hostname}/`,
           },
         },
         (res) => {
-          // 리다이렉트 처리
-          if ((res.statusCode === 301 || res.statusCode === 302) && res.headers.location) {
+          if ((res.statusCode === 301 || res.statusCode === 302 || res.statusCode === 308) && res.headers.location) {
             res.resume();
-            this.fetchHtml(res.headers.location).then(resolve).catch(reject);
+            const next = res.headers.location.startsWith('http')
+              ? res.headers.location
+              : `${parsed.protocol}//${parsed.hostname}${res.headers.location}`;
+            this.fetchHtml(next, ua).then(resolve).catch(reject);
             return;
           }
           const chunks: Buffer[] = [];
           res.on('data', (d: Buffer) => chunks.push(d));
-          res.on('end', () => resolve(Buffer.concat(chunks).toString('utf-8')));
+          res.on('end', () => {
+            const buf = Buffer.concat(chunks);
+            const enc = res.headers['content-encoding'];
+            if (enc === 'gzip') {
+              zlib.gunzip(buf, (e, r) => e ? reject(e) : resolve(r.toString('utf-8')));
+            } else if (enc === 'br') {
+              zlib.brotliDecompress(buf, (e, r) => e ? reject(e) : resolve(r.toString('utf-8')));
+            } else if (enc === 'deflate') {
+              zlib.inflate(buf, (e, r) => e ? reject(e) : resolve(r.toString('utf-8')));
+            } else {
+              resolve(buf.toString('utf-8'));
+            }
+          });
         },
       );
-      req.setTimeout(8000, () => { req.destroy(); reject(new Error('timeout')); });
+      req.setTimeout(10000, () => { req.destroy(); reject(new Error('timeout')); });
       req.on('error', reject);
     });
   }

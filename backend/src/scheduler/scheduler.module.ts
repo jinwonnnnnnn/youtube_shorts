@@ -17,5 +17,6 @@ import { MusicModule } from '../music/music.module';
   imports: [ContentModule, TtsModule, VideoModule, YoutubeModule, UploadsModule, AgentEventsModule, TrendsModule, ThumbnailModule, AnalyticsModule, CommunityModule, MusicModule],
   providers: [SchedulerService],
   controllers: [SchedulerController],
+  exports: [SchedulerService],
 })
 export class SchedulerModule {}

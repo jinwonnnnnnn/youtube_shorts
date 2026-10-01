@@ -1,18 +1,18 @@
 # YouTube Shorts 자동화 시스템
 
-AI가 매일 유튜브 쇼츠 영상 **4개**를 자동 생성하고 업로드하는 풀스택 자동화 파이프라인입니다.
+AI가 매일 유튜브 쇼츠 영상 **1개** (고품질 전략)를 자동 생성하고 업로드하는 풀스택 자동화 파이프라인입니다.
 
 ## 동작 방식
 
 ```
-매일 10:00 KST — 웃긴썰 (아침)
-매일 12:00 KST — 유익한영상
-매일 20:00 KST — 웃긴썰 (저녁)
-매일 22:00 KST — 이거누구잘못임?
+08:00 KST — Funny Stories (월~금·일) / 이거누구잘못임? (토)
         ↓
-① CommunityService → 에펨코리아·DC인사이드·보배드림·루리웹·네이트판 등 크롤링 (2시간 캐시)
+① CommunityService → DC인사이드·보배드림·클리앙 크롤링 (2시간 캐시, 실패 시 seed pool 폴백)
         ↓
-② Claude AI → 스크립트/제목/설명/태그 생성 (커뮤니티 시드 + 중복 방지: 채널 기존 영상 50개 비교)
+② Claude AI 2단계 생성 (Haiku 기획 → Opus 집필)
+   Step 1: claude-haiku-4-5 → 스토리 컨셉 3개 기획 [{situation, hook, twist}]
+   Step 2: claude-opus-4-8  → 컨셉 기반 완성 스크립트·제목·태그 생성
+   중복 방지: 채널 기존 영상 50개 비교 (한국어 prefix 추출 + 형태소 겹침 점수)
         ↓
 ③ TTS 음성 합성
    - ElevenLabs eleven_multilingual_v2 (Creator 플랜 필요)
@@ -21,15 +21,21 @@ AI가 매일 유튜브 쇼츠 영상 **4개**를 자동 생성하고 업로드�
      · 유익한영상 → Arnold voice (명확하고 신뢰감)
    - 폴백: 웃긴썰·이거누구잘못임? → Google Cloud TTS Wavenet-D / 유익한영상 → edge-tts HyunsuNeural
         ↓
-④ Pexels API → 주제 관련 실사 영상 다운로드
+④ 영상 배경 선택
+   - Funny Stories / 이거누구잘못임? (스토리 카테고리) → 흰 배경(#fafafa) 커뮤니티 카드 스타일 (Pexels 불필요)
+   - 유익한영상 → Pexels API 실사 footage 다운로드
         ↓
 ⑤ FFmpeg → 세로 영상(540×960, MP4) 조립
-   - 문장 단위 자막 오버레이 (2줄 이내, 자연스러운 읽기 단위)
+   - 훅 프레임: 카테고리 컬러 태그(유머🟠/판결썰🟣) + Twemoji 210px 중앙 + 제목 + CTA
+   - 자막 프레임: 슬림 헤더 + 큰 따옴표 장식 + 텍스트 중앙 정렬 + 이모지 45px 우측 상단
    - 배경음악 자동 믹싱 (Kevin MacLeod CC0, 음성 1.0 : 음악 0.12 볼륨)
         ↓
 ⑥ YouTube Data API v3 → #Shorts 업로드 + 커스텀 썸네일 설정
         ↓
 ⑦ Discord 웹훅 → 업로드 완료 알림 (실패 시 재인증 안내 포함)
+        ↓
+⑧ 저조 영상 자동 정리 (POST /agent/cleanup)
+   100뷰 미만 + 14일 이상 게시 → 삭제 (카테고리별 최소 3개 보존)
 ```
 
 ## 기술 스택
@@ -40,11 +46,11 @@ AI가 매일 유튜브 쇼츠 영상 **4개**를 자동 생성하고 업로드�
 | Frontend | React 18 + Vite + TypeScript + Tailwind v4 |
 | 상태관리 | Zustand + TanStack Query |
 | DB | PostgreSQL (Fly.io managed) |
-| AI 스크립트 | Claude API (claude-sonnet-4-6) |
+| AI 스크립트 | Claude API 2단계: Haiku(기획) → Opus(집필) |
 | 음성합성 | ElevenLabs eleven_multilingual_v2 (우선) / Google Cloud TTS Wavenet-D / edge-tts HyunsuNeural (폴백) |
 | 배경음악 | Kevin MacLeod incompetech.com CC BY 3.0 (로컬 캐시 + FFmpeg amix) |
-| 커뮤니티 크롤링 | 에펨코리아·DC인사이드·보배드림·루리웹·클리앙·네이트판 (콘텐츠 소재 발굴) |
-| 영상 배경 | Pexels Video API (실사 footage 자동 다운로드) |
+| 커뮤니티 크롤링 | DC인사이드(모바일)·보배드림·클리앙 실크롤 / 에펨코리아·루리웹·네이트판 seed pool 폴백 |
+| 영상 배경 | 스토리 카테고리: 흰 배경(#fafafa) 커뮤니티 카드 + Twemoji (Apache 2.0) / 유익한영상: Pexels footage |
 | 영상조립 | FFmpeg (concat demuxer + libx264 + amix 배경음악 믹싱) |
 | 썸네일 | sharp (SVG → JPEG 자동 생성 후 YouTube API로 설정) |
 | 업로드 | YouTube Data API v3 (googleapis) |
@@ -52,40 +58,34 @@ AI가 매일 유튜브 쇼츠 영상 **4개**를 자동 생성하고 업로드�
 | 알림 | Discord 웹훅 (업로드 완료 / 재인증 필요 시) |
 | 배포 | Fly.io (backend + postgres) / Vercel (frontend) |
 
-## 업로드 스케줄 (하루 4개)
+## 업로드 스케줄 (하루 1개, 고품질 전략)
 
-| 시간 (KST) | UTC | 카테고리 | 타겟 | 음성 |
-|-----------|-----|---------|------|------|
-| 10:00 | 01:00 | 웃긴썰 — 아침 | 20-30대 | ElevenLabs Adam (폴백: Google Wavenet-D) |
-| 12:00 | 03:00 | 유익한영상 | 20-40대 | ElevenLabs Arnold (폴백: edge-tts HyunsuNeural) |
-| 20:00 | 11:00 | 웃긴썰 — 저녁 | 20-30대 | ElevenLabs Adam (폴백: Google Wavenet-D) |
-| 22:00 | 13:00 | 이거누구잘못임? | 20-30대 | ElevenLabs Josh (폴백: Google Wavenet-D) |
+| 시간 (KST) | UTC cron | 카테고리 | 요일 | 음성 |
+|-----------|---------|---------|------|------|
+| 08:00 | `0 23 * * 0,1,2,3,4,6` | Funny Stories (웃긴썰) | 월~금·일 | ElevenLabs Adam (폴백: Google Wavenet-D) |
+| 08:00 | `0 23 * * 5` | 이거누구잘못임? (판결썰) | 토 | ElevenLabs Josh (폴백: Google Wavenet-D) |
 
 ### 카테고리별 포맷
 
 **웃긴썰 (Funny Stories)**
 - 커뮤니티 베스트글 스타일 1인칭 실화 나레이션
 - 오프닝: "야 나 오늘 진짜 황당한 거 겪었는데"
-- 구조: 내 상황 설명 → 황당한 전개 → 반전/결말
-- 제목 공식: 30자 이내, `[장소]에서 겪은 거 실화임? 😂`
-- 마무리: "공감되면 좋아요 눌러요~"
-- 소재: DC인사이드, 에펨코리아 핫게, 보배드림 유머 스타일
+- 구조: 내 상황 설명 → 황당한 전개 → 반전 (결말 클리프행어 금지)
+- 제목 7패턴 로테이션: `실화임? ㅋㅋ` / `레전드급` / `인생역전` / `존버` / `공감 100%` / `이거 보셨어요?` / `찐 현실`
+- CTA: "공감되면 좋아요 눌러요~ 💬 같은 거 겪어봤으면 댓글로!"
+- 영상 스타일: 흰 배경 커뮤니티 카드 + 반응 이모지(😂🤣😅💀) + 카드 텍스트
+- 소재: DC인사이드 베스트, 보배드림 유머, 클리앙 모두의공원
 
 **이거누구잘못임?**
-- 연애·데이트 갈등 1인칭 판결 포맷
+- 연애·커플 갈등 전용 1인칭 판결 포맷 (연애/커플 상황만)
 - 오프닝: "야 나 진짜 이게 맞는건지 모르겠어서"
-- 구조: 1인칭으로 상황 설명 → 두 입장 공정하게 제시 → "님들 생각은 어때요?"
+- 구조: 1인칭으로 상황 설명 → 두 입장 공정하게 제시 → 판결 요청
 - 제목 공식: 30자 이내, `[갈등 상황] 이거누구잘못임? ⚖️`
-- 소재: 데이트 비용, 연락 패턴, 이성친구 갈등, 기념일, SNS 갈등 등
-- 소재 출처: 네이트판, DC 연애갤, 에펨코리아 연애게시판
+- CTA: "내 편이면 👍, 상대 편이면 💬 달아줘"
+- 영상 스타일: 흰 배경 커뮤니티 카드 + 반응 이모지(🤔😳🙄😤) + 카드 텍스트
+- 소재: DC인사이드 연애(lovelove), seed pool (데이트 비용, 연락 패턴, 이성친구 갈등 등)
 
-**유익한영상**
-- 재테크·심리학·과학·역사 꿀팁 정보형
-- 제목 공식: 30자 이내, 구체적 수치 + 충격 사실 포함
-- 첫 문장에 충격/숫자로 시선 잡기, 구체적 수치 2개 이상
-- 마무리: "좋아요와 구독 부탁드려요!"
-
-> **제목 규칙 (공통)**: 30자 이내, 제목에 `#Shorts` 미포함 (설명에만 삽입)
+> **제목 규칙 (공통)**: 30자 이내, 제목에 `#Shorts` 미포함 (설명에만 삽입), "결말 충격" 표현 금지
 
 ## 배경음악 (MusicService)
 
@@ -106,18 +106,19 @@ AI가 매일 유튜브 쇼츠 영상 **4개**를 자동 생성하고 업로드�
 
 파이프라인 실행마다 국내 커뮤니티에서 소재를 수집해 Claude 프롬프트에 주입합니다.
 
-| 사이트 | 용도 |
-|--------|------|
-| 에펨코리아 핫게 | 웃긴썰 소재 |
-| 에펨코리아 연애게시판 | 판결썰 소재 |
-| DC인사이드 베스트갤 | 웃긴썰 소재 |
-| DC 연애갤 | 판결썰 소재 |
-| 보배드림 유머 | 웃긴썰 소재 |
-| 루리웹 베스트 | 웃긴썰 소재 |
-| 네이트판 연애 | 판결썰 소재 |
-| 클리앙 모두의공원 | 웃긴썰 소재 |
+| 사이트 | 용도 | 상태 |
+|--------|------|------|
+| DC인사이드 베스트 (`m.dcinside.com/board/dcbest`) | 웃긴썰 소재 | ✅ 실크롤 (모바일 UA) |
+| DC인사이드 연애 (`m.dcinside.com/board/lovelove`) | 판결썰 소재 | ✅ 실크롤 (모바일 UA) |
+| 보배드림 유머/자유 | 웃긴썰 소재 | ✅ 실크롤 |
+| 클리앙 모두의공원 (`m.clien.net`) | 웃긴썰 소재 | ✅ 실크롤 |
+| 에펨코리아 핫게/유머 | 웃긴썰 소재 | ⚠️ 서버 430 차단 → seed pool |
+| 에펨코리아 연애 | 판결썰 소재 | ⚠️ JS 렌더링 필요 → seed pool |
+| 루리웹 베스트 | 웃긴썰 소재 | ⚠️ timeout → seed pool |
+| 네이트판 연애 | 판결썰 소재 | ⚠️ JS 렌더링 필요 → seed pool |
 
-크롤링 실패 시 curated seed pool(웃긴썰 40개+, 판결썰 40개+)로 자동 폴백, 2시간 캐시.
+크롤링 실패 시 curated seed pool(웃긴썰 40개+, 판결썰 40개+)로 자동 폴백, 2시간 캐시.  
+현재 크롤 성공 기준: 웃긴썰 32개, 판결썰 8개.
 
 ## 프로젝트 구조
 
@@ -206,6 +207,7 @@ YouTube Studio → 설정 → 채널 → 기능 자격 → **중급 기능**에�
 | GET | /uploads/stats | 통계 (성공률 등) |
 | GET | /uploads/failed | 실패 목록 |
 | GET | /analytics | 채널 성과 분석 |
+| POST | /agent/cleanup | 저조 영상 정리 (`?minViews=100&keepPerCategory=3&minAgeDays=14`) |
 | GET | /youtube/auth | YouTube OAuth 인증 시작 |
 | GET | /youtube/callback | OAuth 콜백 |
 
@@ -240,7 +242,20 @@ PENDING → SCRIPT_GENERATED → AUDIO_GENERATED → VIDEO_ASSEMBLED → UPLOADI
 
 ## 중복 방지
 
-파이프라인 시작 시 채널 기존 영상 최대 50개 제목 + DB 이력 10개를 Claude 프롬프트에 포함합니다.
+파이프라인 시작 시 채널 기존 영상 최대 50개 제목 + DB 이력 20개를 Claude 프롬프트에 포함합니다.
+
+한국어 형태소 분석 없이도 겹침을 탐지하기 위해 **prefix 추출 방식**을 사용합니다.
+- 예: "자전거로" → {"자전거로", "자전", "자전거"} 생성 후 기존 제목의 키워드 셋과 교집합 계산
+- 교집합 ≥ 2 이면 소재·상황 레벨 중복으로 판정, 다른 주제 선택
+
+## 저조 영상 정리
+
+`POST /agent/cleanup?minViews=100&keepPerCategory=3&minAgeDays=14` 호출 시:
+- 전체 published 영상 조회 → YouTube Stats API로 조회수 수집
+- 카테고리별 그룹화, 조회수 내림차순 정렬
+- 상위 3개는 무조건 보존
+- 14일 미만 영상 스킵 (성장 여지)
+- 100뷰 미만 + 14일 이상 → YouTube 삭제 + DB 제거
 
 ## Fly.io 운영 참고
 
@@ -391,7 +406,7 @@ media-engineer가 music.service.ts, video.service.ts 수정 → 완료 보고
   ├─→ [Agent 1: 컨텐츠 발굴팀]               content/content.service.ts
   │     community/community.service.ts (커뮤니티 크롤링)
   │     trends/trends.service.ts (Google Trends)
-  │     Claude claude-sonnet-4-6 호출
+  │     Claude 2단계: claude-haiku-4-5 기획 → claude-opus-4-8 집필
   │     → 제목 / 스크립트 / 태그 / 설명 / Pexels 쿼리
   │  ╚═══════════════════════════════════════╝
   │
@@ -456,7 +471,7 @@ media-engineer가 music.service.ts, video.service.ts 수정 → 완료 보고
   - `ContentService`가 카테고리별 전용 프롬프트로 Claude에게 콘텐츠 생성 요청
   - 테마별 주제 로테이션으로 중복 방지 (키워드 겹침 점수 최소 주제 우선 선택)
 - **출력:** `{ title, description, script, category, tags, pexelsQuery }`
-- **모델:** `claude-sonnet-4-6`, max_tokens 1400
+- **모델:** Step 1 `claude-haiku-4-5` (컨셉 기획, max_tokens 800) → Step 2 `claude-opus-4-8` (완성 집필, max_tokens 1600)
 
 #### Agent 2 — 영상제작자 `[담당: media-engineer]`
 **파일:** `backend/src/tts/`, `music/`, `footage/`, `video/`
@@ -476,11 +491,14 @@ media-engineer가 music.service.ts, video.service.ts 수정 → 완료 보고
 - 다운로드 실패 시 배경음악 없이 영상 계속 진행
 
 **2-3. FootageService + VideoService — 영상 조립**
-- Pexels API로 `pexelsQuery` 기반 실사 footage 다운로드
-- `ImageService`가 footage 프레임마다 자막 오버레이 PNG 생성 (훅 프레임 1장 + 자막 프레임 N장)
+- 스토리 카테고리(Funny Stories / 이거누구잘못임?): Pexels 스킵, 흰 배경(#fafafa) 커뮤니티 카드 스타일
+- 유익한영상: Pexels API로 `pexelsQuery` 기반 실사 footage 다운로드
+- `ImageService`가 자막 프레임 PNG 생성:
+  - 훅 프레임: 카테고리 컬러 pill 태그 + Twemoji 210px 중앙 + 제목/메타 상단 + CTA
+  - 자막 프레임: 슬림 헤더(태그+제목+메타) + 큰 따옴표 장식 + 본문 텍스트 중앙 + 이모지 45px 우상단
+  - 반응 이모지: `src/video/reactions/` — Twemoji Apache 2.0, nest-cli assets로 dist에 복사
 - FFmpeg concat demuxer로 PNG 시퀀스 → MP4 조립
 - FFmpeg `amix` 필터로 음성(1.0) + 배경음악(0.12) 믹싱
-- Pexels 실패 시 정적 그라데이션 배경으로 폴백
 
 #### Agent 3 — 수익화연구자 `[담당: platform-engineer]`
 **파일:** `backend/src/youtube/youtube.service.ts`, `thumbnail/thumbnail.service.ts`
@@ -558,6 +576,15 @@ SchedulerService.runPipeline()
 | 2026-09-09 | 영상 제목 30자 이내 단축, #Shorts 제목에서 제거 (클릭률 최적화) |
 | 2026-09-09 | analytics take 100개로 확대, Dockerfile pnpm@10.28.0 버전 고정 |
 | 2026-09-10 | Harness 플러그인 작동 원리 분석 및 하네스 구성 파일 구조(.claude/agents/, .claude/skills/) README 문서화 |
+| 2026-09-30 | 전략 전환: 4개/일 양산 → 1개/일 고품질 (08:00 KST 단일 업로드) |
+| 2026-09-30 | AI 2단계 생성: claude-haiku-4-5 기획 → claude-opus-4-8 집필 파이프라인 |
+| 2026-09-30 | 영상 포맷 전환: Pexels footage → 다크 배경 + 텍스트 중심 바이럴 썰 스타일 (스토리 카테고리) |
+| 2026-09-30 | 반응 이모지 추가: Twemoji 8개 (Apache 2.0) — 훅 프레임 200px + 자막 프레임 72px 우측 상단 |
+| 2026-09-30 | 중복 방지 강화: prefix 추출 방식으로 한국어 조사 변형 탐지 ("자전거" vs "자전거로") |
+| 2026-09-30 | 저조 영상 자동 삭제 기능 추가 (POST /agent/cleanup, 100뷰 미만 + 14일 + 카테고리별 3개 보존) |
+| 2026-09-30 | 제목 패턴 7종 다양화, "결말 충격" 금지, 댓글 유도 CTA 추가 |
+| 2026-10-01 | 크롤러 전면 교체: gzip 디코딩 추가, DC인사이드 모바일 + 클리앙 패턴 실적용 → 웃긴썰 32개/판결 8개 실크롤 |
+| 2026-10-01 | 비주얼 개편: 다크 배경 → 흰 배경(#fafafa) 커뮤니티 카드, Twemoji 210px 중앙, 카테고리 컬러 태그, 따옴표 장식 |
 
 ## 주의사항
 

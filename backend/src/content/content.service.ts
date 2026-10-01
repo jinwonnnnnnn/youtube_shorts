@@ -395,11 +395,24 @@ export class ContentService {
   }
 
   private pickSubTopic(category: CategoryConfig, recentTitles: string[]): string {
-    // 키워드 겹침 점수 (2자 이상 한국어 단어 기준)
+    // 한국어 어절에서 명사 루트 추출: "자전거로" → ["자전", "자전거", "자전거로"]
+    const extractKeywords = (text: string): string[] => {
+      const chunks = text.split(/[^가-힣]+/).filter((w) => w.length >= 2);
+      const result = new Set<string>();
+      for (const w of chunks) {
+        result.add(w);
+        for (let len = 2; len < Math.min(w.length, 5); len++) {
+          result.add(w.slice(0, len));
+        }
+      }
+      return [...result];
+    };
+
+    // 키워드 겹침 점수: 조사/어미 제거 후 명사 루트로 비교
     const overlapScore = (text: string): number => {
-      const words = text.split(/\s+/).filter((w) => w.length > 1 && /[가-힣]/.test(w));
+      const keywords = extractKeywords(text);
       return recentTitles.reduce((score, title) => {
-        return score + words.filter((w) => title.includes(w)).length;
+        return score + keywords.filter((kw) => title.includes(kw)).length;
       }, 0);
     };
 
@@ -439,6 +452,45 @@ export class ContentService {
     return pool[Math.floor(Math.random() * pool.length)];
   }
 
+  // Phase 1: Haiku로 스토리 컨셉 3개 기획 → Phase 2: Opus가 최선 선택해 완성
+  private async researchConcepts(
+    category: CategoryConfig,
+    subTopic: string,
+    googleTrends: string[],
+  ): Promise<string> {
+    const trendBlock = googleTrends.length > 0
+      ? `\n오늘 한국 트렌딩 키워드: ${googleTrends.slice(0, 8).join(', ')}`
+      : '';
+
+    const instruction = category.name === 'Funny Stories'
+      ? '웃긴썰 에피소드 3가지를 기획하세요. 각각 실제 있을 법한 황당하거나 공감되는 상황.'
+      : '연애·커플 갈등 사연 3가지를 기획하세요. 양쪽 모두 이해되는, 판결이 팽팽한 상황.';
+
+    const prompt = `한국 YouTube Shorts 콘텐츠 기획자입니다.
+카테고리: ${category.name} / 소재: ${subTopic}${trendBlock}
+
+${instruction}
+
+각각: situation(핵심 상황, 구체적 인물·장소), hook(첫 5초 훅 문장), twist(반전/결정적 장면)
+
+JSON 배열만 응답:
+[{"situation":"...","hook":"...","twist":"..."},{"situation":"...","hook":"...","twist":"..."},{"situation":"...","hook":"...","twist":"..."}]`;
+
+    try {
+      const res = await this.client.messages.create({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 800,
+        messages: [{ role: 'user', content: prompt }],
+      });
+      const text = res.content[0].type === 'text' ? res.content[0].text : '';
+      this.logger.log(`[Research] 컨셉 기획 완료 (${text.length}자)`);
+      return text;
+    } catch (e) {
+      this.logger.warn(`[Research] 컨셉 기획 실패, 단일 프롬프트로 폴백: ${e}`);
+      return '';
+    }
+  }
+
   async generateContent(
     categoryOverride?: string,
     recentTitles: string[] = [],
@@ -448,7 +500,7 @@ export class ContentService {
   ): Promise<GeneratedContent> {
     const categoryNames = CATEGORIES.map((c) => c.name).join(', ');
     const avoidList = recentTitles.length > 0
-      ? `\n⚠️ 최근 업로드와 겹치지 말 것:\n${recentTitles.slice(0, 8).map((t) => `- ${t}`).join('\n')}`
+      ? `\n⚠️ 최근 업로드와 겹치지 말 것 (소재·장소·상황 레벨에서 중복 금지):\n${recentTitles.slice(0, 15).map((t) => `- ${t}`).join('\n')}`
       : '';
     const analyticsBlock = analyticsHints
       ? `\n\n📊 채널 성과 분석 기반 지침 (반드시 반영):\n${analyticsHints}`
@@ -485,41 +537,50 @@ JSON만 응답 (다른 텍스트 없이):
       const subTopic = this.pickSubTopic(category, recentTitles);
       this.logger.log(`콘텐츠 생성: [${category.name}] ${subTopic}`);
 
+      // Phase 1: Haiku로 스토리 컨셉 3개 먼저 기획
+      const needsResearch = category.name === 'Funny Stories' || category.name === '이거누구잘못임?';
+      const rawConcepts = needsResearch ? await this.researchConcepts(category, subTopic, googleTrends) : '';
+      const conceptBlock = rawConcepts
+        ? `\n\n🎯 기획된 스토리 컨셉 3가지 (가장 재미있는 것 하나를 선택해 완성):\n${rawConcepts}`
+        : '';
+
       if (category.name === 'Funny Stories') {
         const seedBlock = communitySeeds.funny.length > 0
           ? `\n\n🔥 오늘 커뮤니티 핫 주제 (참고만, 직접 복사 금지):\n${communitySeeds.funny.slice(0, 3).map((s) => `- ${s}`).join('\n')}`
           : '';
 
         prompt = `당신은 유튜브 쇼츠에서 조회수 터지는 "웃긴썰 읽어주는 남자" 채널 운영자입니다.
-주제 힌트: ${subTopic}${seedBlock}
+주제 힌트: ${subTopic}${seedBlock}${conceptBlock}
 ${avoidList}
 
 핵심 원칙:
-1. 제목 공식: "[장소/상황]에서 [충격 행동] 실화임? 결말 [감정 반응]" — "실화임", "결말 충격" 포함
-2. 스크립트는 반드시 1인칭 시점 ("나", "저") 으로 써야 함 — "내가 오늘 겪은 일인데", "저 진짜 이거 실화임" 식의 시작
+1. 제목 규칙: 아래 7가지 패턴 중 하나를 선택 — 매번 다른 패턴으로 돌아가며 쓸 것
+   - 패턴A: "[인물]이 [구체적 행동] [반전결과] ㅋㅋ"   예) "신입이 오타 하나로 인생역전 ㅋㅋ"
+   - 패턴B: "[장소] [상황] 레전드"                    예) "PC방에서 생긴 일 진짜 레전드"
+   - 패턴C: "[인물] 한 마디에 [결과] 썰"              예) "버스 기사님 한 마디에 온 버스 터진 썰"
+   - 패턴D: "[인물]이 [행동]했는데 [황당결말] ㅋㅋㅋ"  예) "상사가 단톡에 잘못 보냈는데 팀 전체 침묵 ㅋㅋㅋ"
+   - 패턴E: "[상황]인 줄 알았는데 반전"               예) "은행 온 줄 알았는데 반전 있었음"
+   - 패턴F: "[장소/상황] 레전드 에피소드"             예) "편의점 알바 레전드 에피소드"
+   - 패턴G: "이거 진짜 있었던 일임? [짧은 상황]"      예) "이거 진짜 있었던 일임? 직장 상사 반전"
+   ⚠️ "결말 충격" / "결말 경악" / "어이상실" 절대 금지 (너무 남발됨)
+2. 스크립트는 반드시 1인칭 시점 ("나", "저") — "내가 겪은 일인데", "저 진짜 황당한 거 봤는데" 식 시작
 3. 친구한테 카톡으로 웃긴 일 전해주는 말투 (격식 없이, 생동감 있게)
-4. 구체적인 디테일이 웃음 포인트 (금액, 시간, 대사, 표정 등 상상되게 묘사)
-5. 반드시 반전 또는 황당한 결말이 있어야 함
-6. 끝은 "공감되면 좋아요 눌러요~" 로 마무리
+4. 구체적인 디테일이 웃음 포인트: 금액·시간·대사·표정을 정확히 묘사
+5. 반드시 반전 결말 있어야 함 — 시청자가 예상 못 한 결과
+6. 마무리: "이런 거 경험해본 사람 댓글로 알려줘요! 공감되면 좋아요~"
 
 1인칭 시점 스크립트 예시:
-"야 나 오늘 진짜 황당한 거 겪었는데. 편의점 알바 중이었는데 어떤 아저씨가 오시더니 '혹시 여기 ATM 있어요?' 하시는 거야. 있다고 했더니 ATM으로 가시더니 근데 30분째 안 나오시는 거야. 가서 봤더니 아저씨가 ATM 앞에서 통화 중이신 거임. '지금 은행 왔어' 하시면서. 아저씨 이거 은행 아닌데요... 제가 말씀드렸더니 아저씨 표정이 진짜... 공감되면 좋아요 눌러요~"
+"야 나 오늘 진짜 황당한 거 겪었는데. 편의점 알바 중이었는데 어떤 아저씨가 '혹시 여기 ATM 있어요?' 하시는 거야. 있다고 했더니 ATM으로 가시더니 30분째 안 나오시는 거야. 가서 봤더니 ATM 앞에서 통화 중이신 거임. '지금 은행 왔어' 하시면서. 아저씨 이거 은행 아닌데요... 말씀드렸더니 아저씨 표정이 진짜... 이런 거 경험해본 사람 댓글로 알려줘요! 공감되면 좋아요~"
 
-성공 예시 제목 (30자 이내, 짧고 궁금하게 — #Shorts 제목에 넣지 말 것):
-- "편의점 알바 중 겪은 거 실화임? 😂"
-- "지하철에서 목격한 거 레전드 ㅋㅋ"
-- "상사한테 반말한 그날 실화임??"
-- "택시기사 한 말 듣고 빵 터진 썰"
-
-⚠️ script는 화면 자막으로 표시됩니다 — 위 예시처럼 모든 단어 사이에 반드시 공백을 포함하세요.
+⚠️ script는 화면 자막으로 표시됩니다 — 모든 단어 사이에 반드시 공백을 포함하세요.
 
 JSON만 응답 (다른 텍스트 절대 없이):
 {
   "category": "Funny Stories",
-  "title": "30자 이내 짧은 제목 (위 예시처럼 짧고 궁금증 유발, #Shorts 없이, 반드시 한국어 띄어쓰기 포함)",
+  "title": "25~35자 제목 (위 5가지 패턴 중 하나 선택, '결말 충격'·'결말 경악'·'어이상실' 절대 금지, #Shorts 없이, 반드시 한국어 띄어쓰기 포함)",
   "description": "영상 설명 (300~500자, 해시태그 7개+, #Shorts #쇼츠 #웃긴썰 #공감썰 #실화 필수)",
-  "script": "45~60초 나레이션. 1인칭 시점 필수. 구어체로 친구한테 말하듯. 짧은 문장. 대화 직접 인용. 반전 결말 필수. 마무리 '공감되면 좋아요 눌러요~'. 반드시 한국어 맞춤법 띄어쓰기 적용.",
-  "tags": ["웃긴썰","공감썰","실화","황당","직장썰","Shorts","쇼츠"],
+  "script": "45~60초 나레이션. 1인칭 시점 필수. 구어체. 짧은 문장. 대화 직접 인용. 예상 못 한 반전 필수. 마무리 '이런 거 경험해본 사람 댓글로 알려줘요! 공감되면 좋아요~'. 반드시 한국어 맞춤법 띄어쓰기 적용.",
+  "tags": ["웃긴썰","공감썰","실화","황당","반전썰","Shorts","쇼츠"],
   "pexelsQuery": "3-5 English Pexels keywords matching the scene (e.g. office coworkers laughing, convenience store, surprise reaction)"
 }`;
 
@@ -528,75 +589,82 @@ JSON만 응답 (다른 텍스트 절대 없이):
           ? `\n\n🔥 오늘 커뮤니티 핫 판결 주제 (참고만):\n${communitySeeds.judgment.slice(0, 3).map((s) => `- ${s}`).join('\n')}`
           : '';
 
-        prompt = `당신은 유튜브 쇼츠에서 조회수 터지는 "이거누구잘못임?" 연애/데이트 판결 채널 운영자입니다.
-주제 힌트: ${subTopic}${seedBlock}
+        prompt = `당신은 유튜브 쇼츠에서 조회수 터지는 "이거누구잘못임?" 연애/커플 판결 채널 운영자입니다.
+주제 힌트: ${subTopic}${seedBlock}${conceptBlock}
 ${avoidList}
 
 핵심 원칙:
-1. 제목 공식: "[데이트/연애 상황 핵심] 이거 누구잘못임?" — 짧고 직관적으로 갈등 상황 표현
-2. 스크립트는 반드시 1인칭 시점 ("나", "저") — 화자 본인이 겪은 연애/데이트 상황
-3. 자기 상황을 솔직하게 털어놓는 느낌 (커뮤니티 사연 글 느낌)
-4. 두 입장을 공정하게 제시 (일방적으로 상대방 비난 금지)
-5. 반드시 "님들 생각은 어때요?" 또는 "이거 제가 잘못한 건가요?" 로 마무리
-6. 55~65초 분량 (상황 설명 + 두 입장 + 질문)
+1. 반드시 연애·커플·썸 소재 — 직장 갈등, 친구 갈등은 금지 (시청자 투표가 안 됨)
+2. 제목: "[구체적 상황 숫자 or 감정 단어] 이거 누구잘못임? ⚖️" — 상황이 즉시 그려져야 함
+   예) "3년 사귀고 깜짝 이별 통보한 남친 이거 누구잘못임? ⚖️"
+   예) "데이트 10번 중 9번 내가 냈는데 이거 누구잘못임? ⚖️"
+3. 스크립트 구조: ① 내 상황 설명(20초) → ② 상대방 입장도 소개(15초) → ③ 팽팽한 판결 요청(10초)
+4. 상대방도 이해는 됨 — 일방적 피해자/악당 구도 금지, 판결 어렵게 만들기
+5. 마무리 필수: "댓글로 판결해주세요! 내 편이면 👍, 상대 편이면 💬 달아줘요"
+6. 55~65초 분량
 
-1인칭 시점 스크립트 예시:
-"야 나 진짜 이게 맞는건지 모르겠어서. 저번 주에 여자친구랑 데이트 나갔는데, 밥값 계산할 때 여자친구가 갑자기 반반 내자고 하는 거야. 근데 우리 사귀고 나서 제가 항상 밥값은 냈거든요? 그러다 보니까 당연히 낼 줄 알았는데... 여자친구 말은 이제 좀 나눠서 내고 싶다고. 사귀고 1년 됐는데 이 정도면 당연한 거 아니냐고. 저는 솔직히 좀 당황스러웠고... 기분이 좀 그렇더라고요. 근데 제가 이상한 건지. 님들 생각은 어때요?"
+스크립트 예시:
+"야 나 진짜 이게 맞는건지 모르겠어서. 남자친구랑 사귄 지 2년 됐는데, 걔가 갑자기 '우리 잠깐 거리 두자'는 거야. 이유가 뭐냐고 했더니 '요즘 내가 너무 힘들어서'라는 거야. 근데 저는 힘들다는 거 한마디도 없었거든요. 사실 걔 사정 알면 이해는 돼. 직장 스트레스가 진짜 심하긴 한데... 근데 갑자기 거리 두자고 하면 저는 어떻게 해야 해요? 진짜 판단 어려운데. 내 편이면 👍, 남자친구 편이면 💬 달아주세요!"
 
-성공 예시 제목 (30자 이내 — #Shorts 제목에 넣지 말 것):
-- "남친이 또 게임으로 데이트 펑크냄 이거누구잘못임?"
-- "전 남친이랑 아직 친구라는 여친 이거누구잘못임?"
-- "밥값 반반 하자는 여자친구 이거누구잘못임? ⚖️"
+예시 제목 (35자 이내):
+- "말도 없이 거리두자는 남친 이거 누구잘못임? ⚖️"
+- "사귀고 2년 내내 내가 연락 먼저 이거 누구잘못임? ⚖️"
 
-⚠️ script는 화면 자막으로 표시됩니다 — 위 예시처럼 모든 단어 사이에 반드시 공백을 포함하세요.
+⚠️ script는 화면 자막으로 표시됩니다 — 모든 단어 사이에 반드시 공백을 포함하세요.
 
 JSON만 응답 (다른 텍스트 절대 없이):
 {
   "category": "이거누구잘못임?",
-  "title": "30자 이내 짧은 제목 (위 예시처럼 갈등 상황 + '이거누구잘못임?', #Shorts 없이, 반드시 한국어 띄어쓰기 포함)",
-  "description": "영상 설명 (300~500자, 해시태그 7개+, #Shorts #쇼츠 #연애 #데이트 #이거누구잘못임 필수)",
-  "script": "55~65초 나레이션. 1인칭 시점 필수. 본인 상황 털어놓는 느낌. 두 입장 공정하게. 끝에 반드시 '님들 생각은 어때요?' 마무리. 반드시 한국어 맞춤법 띄어쓰기 적용.",
-  "tags": ["이거누구잘못임","연애","데이트","커플","판결","Shorts","쇼츠"],
-  "pexelsQuery": "3-5 English Pexels keywords (e.g. couple date restaurant, relationship conflict, dating discussion)"
+  "title": "35자 이내 제목 (구체적 연애 상황 + '이거 누구잘못임? ⚖️', #Shorts 없이, 반드시 한국어 띄어쓰기 포함)",
+  "description": "영상 설명 (300~500자, 해시태그 7개+, #Shorts #쇼츠 #연애 #커플 #이거누구잘못임 #판결 필수)",
+  "script": "55~65초 나레이션. 1인칭. 상황(20초)→상대입장(15초)→판결요청(10초) 구조. 마무리 반드시 '댓글로 판결해주세요! 내 편이면 👍, 상대 편이면 💬 달아줘요'. 반드시 한국어 맞춤법 띄어쓰기 적용.",
+  "tags": ["이거누구잘못임","연애","커플","판결","연애갈등","Shorts","쇼츠"],
+  "pexelsQuery": "3-5 English Pexels keywords (e.g. couple argument, relationship conflict, dating discussion)"
 }`;
 
       } else {
         // 유익한영상
-        prompt = `당신은 조회수 높은 유튜브 쇼츠 크리에이터입니다.
+        prompt = `당신은 한국 직장인·2030을 위한 유튜브 쇼츠 크리에이터입니다.
 카테고리: ${category.name} / 주제: ${subTopic}
 ${avoidList}${analyticsBlock}
 
+타깃: 대한민국 직장인·사회초년생 — 한국 실정에 맞는 꿀팁만 다룰 것
+
 제목 공식 (반드시 적용):
-- 재테크/절약류: 구체적 금액/기간 + "모르면 손해" 또는 "이렇게 다릅니다"
-- 심리/뇌과학류: "알고 보면" 또는 "과학이 증명한" + 충격 사실
-- 역사/상식류: "실화임?" + 충격 사실
+- 재테크/절약: "[구체적 금액] [기간] 아끼는 법 몰랐으면 손해" 또는 "직장인 [N]% 모르는 [제도명]"
+  예) "연말정산 때 환급 30만원 더 받는 법 몰랐으면 손해"
+  예) "신입사원 80% 모르는 퇴직연금 D형 비밀"
+- 심리/행동: "이거 하면 [긍정 결과], 안 하면 [손해]"
+  예) "이 말 습관 고치면 직장에서 인정받음"
+- 생활정보: "[상황] 이렇게 하면 [금액/시간] 줄어듦"
+  예) "카드 포인트 이렇게 쓰면 연 15만원 돌아옴"
 
 스크립트 규칙:
-- 첫 문장: 충격/질문/반전으로 즉시 시선 잡기 (시청자가 3초 안에 멈추게)
-- 구체적 숫자/금액/기간 2개 이상 포함
-- 번호매기기 절대 금지 (1. 2. 3. 또는 첫째, 둘째 금지)
-- 마지막 문장: "좋아요와 구독 부탁드려요!"
+- 첫 문장: 한국 직장인이 공감할 상황으로 시작 ("월급날 통장 바로 빠져나가는 거 보셨죠?")
+- 구체적 한국 제도명·금액·비율 2개 이상 포함 (ISA, 연말정산, 퇴직연금 등)
+- 번호매기기 절대 금지
+- 마지막 문장: "이런 꿀팁 더 알고 싶으면 댓글로 알려주세요! 좋아요와 구독 부탁드려요!"
 
-올바른 스크립트 예시 (이 형식처럼 단어 사이 공백 필수):
-"미국 플로리다주에서는 한때 목요일 오후에 방귀를 뀌는 것이 불법이었습니다. 정말 실화입니다. 1800년대 법령인데, 당시 공공장소 에티켓을 강조하기 위해 만들어진 법이었어요. 지금은 폐지됐지만 기록에는 남아 있습니다. 좋아요와 구독 부탁드려요!"
+스크립트 예시:
+"카드값 나갈 때마다 포인트 쌓이는 거 알죠? 근데 대부분 그냥 사라져요. 현대카드 포인트를 항공 마일리지로 전환하면 2배로 쓸 수 있어요. 삼성카드는 네이버페이로 바꾸면 1포인트당 1.2원. 연간 15만 포인트면 18만원짜리 됩니다. 이런 꿀팁 더 알고 싶으면 댓글로 알려주세요! 좋아요와 구독 부탁드려요!"
 
-⚠️ script는 화면 자막으로 표시됩니다 — 위 예시처럼 모든 단어 사이에 반드시 공백을 포함하세요.
+⚠️ script는 화면 자막으로 표시됩니다 — 모든 단어 사이에 반드시 공백을 포함하세요.
 
 JSON만 응답:
 {
   "category": "유익한영상",
-  "title": "30자 이내 짧은 제목 (예: 'ISA 모르면 연 200만원 날림 😱', '뇌과학이 밝힌 기억의 충격 진실'), #Shorts 없이, 숫자/충격 포함, 반드시 한국어 띄어쓰기 포함)",
-  "description": "영상 설명 (300~500자, 해시태그 7개+, #Shorts #쇼츠 필수)",
-  "script": "45~55초 나레이션 (구어체, 숫자 2개+, 마지막 '좋아요와 구독 부탁드려요!', 반드시 한국어 맞춤법 띄어쓰기 적용)",
-  "tags": ["태그1","태그2","태그3","태그4","태그5","Shorts","쇼츠"],
+  "title": "30~40자 제목 (한국 직장인 공감 포인트 + 구체적 금액/제도명 포함, #Shorts 없이, 반드시 한국어 띄어쓰기 포함)",
+  "description": "영상 설명 (300~500자, 해시태그 7개+, #Shorts #쇼츠 #재테크 #직장인꿀팁 필수)",
+  "script": "45~55초 나레이션 (구어체, 한국 제도명·금액 2개+, 마지막 '이런 꿀팁 더 알고 싶으면 댓글로 알려주세요! 좋아요와 구독 부탁드려요!', 반드시 한국어 맞춤법 띄어쓰기 적용)",
+  "tags": ["태그1","태그2","태그3","직장인꿀팁","재테크","Shorts","쇼츠"],
   "pexelsQuery": "3-5 English Pexels search keywords"
 }`;
       }
     }
 
     const message = await this.client.messages.create({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 1400,
+      model: 'claude-opus-4-8',
+      max_tokens: 1600,
       messages: [{ role: 'user', content: prompt }],
     });
 

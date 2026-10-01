@@ -67,18 +67,13 @@ export class SchedulerService {
     private readonly music: MusicService,
   ) {}
 
-  // ─── 카테고리별 최적 업로드 시간 (KST → UTC) ───
+  // ─── 하루 1개 고품질 업로드 (KST 08:00 = UTC 23:00 전날) ───
+  // Funny Stories 6일 + 이거누구잘못임? 1일 (토)
 
-  @Cron('0 1 * * *', { timeZone: 'UTC' })   // 10:00 KST — 웃긴썰(아침)
-  async uploadFunnyMorning() { await this.runPipeline('Funny Stories'); }
-
-  @Cron('0 3 * * *', { timeZone: 'UTC' })   // 12:00 KST — 유익한영상
-  async uploadUseful() { await this.runPipeline('유익한영상'); }
-
-  @Cron('0 11 * * *', { timeZone: 'UTC' })  // 20:00 KST — 웃긴썰(저녁)
+  @Cron('0 23 * * 0,1,2,3,4,6', { timeZone: 'UTC' })  // 월~금·일 08:00 KST — Funny Stories
   async uploadFunnyStories() { await this.runPipeline('Funny Stories'); }
 
-  @Cron('0 13 * * *', { timeZone: 'UTC' })  // 22:00 KST — 이거누구잘못임?
+  @Cron('0 23 * * 5', { timeZone: 'UTC' })             // 토 08:00 KST — 이거누구잘못임?
   async uploadJudgment() { await this.runPipeline('이거누구잘못임?'); }
 
   // ─── 파이프라인 실행 ──────────────────────────────────────────────────
@@ -109,7 +104,7 @@ export class SchedulerService {
       this.agentEvents.emit('content', 'working', 'Google 트렌딩 분석 중...', { category: lockKey });
       this.logger.log('[1/4] 트렌딩 분석 + Claude 콘텐츠 생성 중...');
       const [recentUploads, googleTrends, channelTitles] = await Promise.all([
-        this.uploads.findAll({ take: 10 }),
+        this.uploads.findAll({ take: 20 }),
         this.trends.getKoreanTrending(),
         this.youtube.getChannelVideoTitles(50),
       ]);
@@ -387,5 +382,92 @@ export class SchedulerService {
         uploadTime: `${c.uploadHour}:00 KST`,
       })),
     };
+  }
+
+  // ─── 저조 영상 정리 ───────────────────────────────────────────────────────
+  // 100뷰 미만 + 14일 이상 경과 + 카테고리별 최소 3개 보존 후 삭제
+  async cleanupLowPerformingVideos(
+    minViews = 100,
+    keepPerCategory = 3,
+    minAgeDays = 14,
+  ): Promise<{ deleted: number; kept: number; skipped: number; log: string[] }> {
+    this.logger.log(`=== 저조 영상 정리 시작 (기준: ${minViews}뷰, 보존 ${keepPerCategory}개/카테고리, 최소 ${minAgeDays}일) ===`);
+
+    const log: string[] = [];
+    let deleted = 0, kept = 0, skipped = 0;
+
+    // 1. 게시된 영상 전체 로드
+    const all = await this.uploads.findAll({ take: 200 });
+    const published = all.filter((u) => u.status === 'PUBLISHED' && u.youtubeId);
+
+    if (published.length === 0) {
+      return { deleted, kept, skipped, log: ['게시된 영상 없음'] };
+    }
+
+    // 2. YouTube 통계 수집 (배치 50개)
+    const statsMap: Record<string, { views: number }> = {};
+    for (let i = 0; i < published.length; i += 50) {
+      const batch = published.slice(i, i + 50).map((u) => u.youtubeId!);
+      const res = await this.youtube.getVideoStats(batch).catch(() => ({}));
+      Object.assign(statsMap, res);
+    }
+
+    // 3. 카테고리별로 그룹화 후 조회수 내림차순 정렬
+    const byCat: Record<string, typeof published> = {};
+    for (const u of published) {
+      const cat = u.category || '__unknown__';
+      if (!byCat[cat]) byCat[cat] = [];
+      byCat[cat].push(u);
+    }
+
+    const now = Date.now();
+
+    for (const [cat, videos] of Object.entries(byCat)) {
+      // 조회수 내림차순 정렬
+      const sorted = videos.sort((a, b) => {
+        const va = statsMap[a.youtubeId!]?.views ?? 0;
+        const vb = statsMap[b.youtubeId!]?.views ?? 0;
+        return vb - va;
+      });
+
+      for (let idx = 0; idx < sorted.length; idx++) {
+        const u = sorted[idx];
+        const views = statsMap[u.youtubeId!]?.views ?? 0;
+        const ageDays = Math.round((now - new Date((u as any).uploadedAt ?? (u as any).createdAt).getTime()) / 86400000);
+        const isTopN = idx < keepPerCategory;
+        const isTooNew = ageDays < minAgeDays;
+        const isLowPerforming = views < minViews;
+
+        if (isTopN) {
+          log.push(`[보존-상위] [${cat}] "${u.title?.slice(0, 30)}" ${views}뷰`);
+          kept++;
+          continue;
+        }
+        if (isTooNew) {
+          log.push(`[스킵-신규] [${cat}] "${u.title?.slice(0, 30)}" ${ageDays}일 (아직 ${minAgeDays}일 미만)`);
+          skipped++;
+          continue;
+        }
+        if (!isLowPerforming) {
+          log.push(`[보존-성과] [${cat}] "${u.title?.slice(0, 30)}" ${views}뷰 ✓`);
+          kept++;
+          continue;
+        }
+
+        // 삭제 실행
+        try {
+          await this.youtube.deleteVideo(u.youtubeId!);
+          await this.uploads.delete(u.id);
+          log.push(`[삭제] [${cat}] "${u.title?.slice(0, 30)}" ${views}뷰 (${ageDays}일 경과)`);
+          deleted++;
+        } catch (e) {
+          log.push(`[삭제실패] "${u.title?.slice(0, 30)}" — ${(e as Error).message}`);
+          skipped++;
+        }
+      }
+    }
+
+    this.logger.log(`정리 완료: 삭제 ${deleted}개, 보존 ${kept}개, 스킵 ${skipped}개`);
+    return { deleted, kept, skipped, log };
   }
 }
