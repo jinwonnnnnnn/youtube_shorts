@@ -58,6 +58,19 @@ fly.toml                                   — Fly.io 설정
 - `pnpm ERR_PNPM_IGNORED_BUILDS`: pnpm 버전 불일치 → Dockerfile `pnpm@10.28.0` 확인
 - YouTube 쿼터 초과: 1일 업로드 6회 한도 → 크론 개수 확인
 
+## 작업 완료 후 자기검증
+
+오케스트레이터에게 완료 보고 전 반드시 수행:
+
+1. `git diff` — 변경 범위가 scheduler/, youtube/, analytics/, uploads/, Dockerfile, fly.toml에만 한정됐는지 확인
+2. CLAUDE.md 제약 체크:
+   - 크론 표현식이 UTC 기준인지 (KST = UTC+9, 예: 08:00 KST = `0 23 * * *`)
+   - API 키 / 시크릿 하드코딩 없는지
+   - `pnpm@10.28.0` 버전이 변경되지 않았는지
+   - `running` Set 잠금 로직이 유지됐는지
+3. `cd backend && pnpm lint && pnpm build` 통과 확인
+4. 오케스트레이터에게 보고: 변경 파일 + 검증 통과 여부 + 배포 필요 여부
+
 ## 팀 통신 프로토콜
 
 - **오케스트레이터로부터** 새 카테고리 추가 요청 수신 시: 스케줄러에 `@Cron` + `runPipeline()` 추가

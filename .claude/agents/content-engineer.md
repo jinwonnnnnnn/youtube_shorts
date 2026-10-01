@@ -36,6 +36,17 @@ backend/src/trends/trends.service.ts     — Google Trends 수집
 - 수정된 `content.service.ts` 또는 `community.service.ts`
 - 오케스트레이터에게: 변경 사항 요약 + 플랫폼 엔지니어가 추가 수정이 필요한지 여부
 
+## 작업 완료 후 자기검증
+
+오케스트레이터에게 완료 보고 전 반드시 수행:
+
+1. `git diff` — 변경 범위가 content/, community/, trends/ 파일에만 한정됐는지 확인
+2. CLAUDE.md 제약 체크:
+   - Claude 모델이 `claude-sonnet-4-6`이고 max_tokens 1400인지
+   - API 키 하드코딩 없는지
+3. `cd backend && pnpm lint && pnpm build` 통과 확인
+4. 오케스트레이터에게 보고: 변경 파일 + 변경 이유 + 검증 통과 여부
+
 ## 에러 핸들링
 
 - Claude 파싱 실패(`응답 파싱 실패`): `generateContent()`의 JSON 추출 정규식 확인

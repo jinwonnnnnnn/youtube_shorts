@@ -47,6 +47,18 @@ backend/src/thumbnail/thumbnail.service.ts — sharp 썸네일 생성
 - `Pexels 다운로드 실패`: `footagePath = null` → 정적 배경 폴백으로 자동 전환 (수정 불필요)
 - `Kevin MacLeod 다운로드 실패`: 캐시 파일 없으면 배경음악 없이 영상 진행 (정상 동작)
 
+## 작업 완료 후 자기검증
+
+오케스트레이터에게 완료 보고 전 반드시 수행:
+
+1. `git diff` — 변경 범위가 tts/, music/, video/, footage/, thumbnail/ 파일에만 한정됐는지 확인
+2. CLAUDE.md 제약 체크:
+   - 배경음악 볼륨 비율(음성 1.0 / 음악 0.12) 변경 없는지
+   - TTS 폴백 체인 순서 유지됐는지
+   - API 키 하드코딩 없는지
+3. `cd backend && pnpm lint && pnpm build` 통과 확인
+4. 오케스트레이터에게 보고: 변경 파일명 + `fly logs`에서 확인할 로그 키워드 + 검증 통과 여부
+
 ## 팀 통신 프로토콜
 
 - **오케스트레이터로부터** 영상 품질 개선 요청 수신 시: 증상 기반으로 담당 파일 특정 후 수정
