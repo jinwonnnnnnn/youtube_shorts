@@ -16,15 +16,17 @@ const ELEVENLABS_MODEL = 'eleven_multilingual_v2';
 
 // OpenAI TTS 카테고리별 음성 (gpt-4o-mini-tts) — 환경변수 OPENAI_TTS_VOICE로 전체 덮어쓰기 가능
 const OPENAI_VOICES: Record<string, string> = {
-  'Funny Stories': 'onyx',    // 깊고 생동감 있는 남성
-  '이거누구잘못임?': 'ash',   // 차분한 남성
-  '유익한영상': 'onyx',       // 명확한 남성
+  'Funny Stories': 'coral',   // 따뜻하고 친근한 여성
+  '이거누구잘못임?': 'coral', // 따뜻하고 친근한 여성
+  '유익한영상': 'coral',      // 따뜻하고 친근한 여성
 };
+// 재생 속도 (쇼츠 몰입감) — 환경변수 OPENAI_TTS_SPEED로 덮어쓰기 가능
+const OPENAI_SPEED = 1.2;
 // 카테고리별 말투 지시 (자연스러움 핵심)
 const OPENAI_INSTRUCTIONS: Record<string, string> = {
-  'Funny Stories': 'Speak in a natural, casual Korean young man tone, lively and friendly like telling a funny story to a close friend. Natural pacing with emotion.',
-  '이거누구잘못임?': 'Speak in a natural Korean young man tone, slightly emotional and contemplative, like sharing a relationship dilemma and asking for judgment.',
-  '유익한영상': 'Speak in a clear, friendly, trustworthy Korean tone, like explaining a useful life tip in an engaging way.',
+  'Funny Stories': 'Speak in a natural, casual Korean young woman tone, lively and friendly like telling a funny story to a close friend. Sound human and conversational, not robotic.',
+  '이거누구잘못임?': 'Speak in a natural Korean young woman tone, slightly emotional and contemplative, like sharing a relationship dilemma and asking for judgment. Sound human, not robotic.',
+  '유익한영상': 'Speak in a clear, friendly, trustworthy Korean young woman tone, like explaining a useful life tip in an engaging way. Sound human, not robotic.',
 };
 
 @Injectable()
@@ -35,6 +37,7 @@ export class TtsService {
   private readonly elevenLabsKey: string | null;
   private readonly openaiKey: string | null;
   private readonly openaiVoiceOverride: string | null;
+  private readonly openaiSpeed: number;
 
   constructor(private readonly config: ConfigService) {
     this.outputDir = config.get('AUDIO_OUTPUT_DIR', './generated/audio');
@@ -43,6 +46,7 @@ export class TtsService {
     this.elevenLabsKey = config.get('ELEVENLABS_API_KEY') ?? null;
     this.openaiKey = config.get('OPENAI_API_KEY') ?? null;
     this.openaiVoiceOverride = config.get('OPENAI_TTS_VOICE') ?? null;
+    this.openaiSpeed = Number(config.get('OPENAI_TTS_SPEED') ?? OPENAI_SPEED);
   }
 
   async synthesize(text: string, uploadId: string, category?: string): Promise<{ audioPath: string; vttPath: string }> {
@@ -82,6 +86,7 @@ export class TtsService {
       voice,
       input: text,
       instructions,
+      speed: this.openaiSpeed,
       response_format: 'mp3',
     });
 
