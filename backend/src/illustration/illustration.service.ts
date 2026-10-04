@@ -13,12 +13,15 @@ const STYLE_PREFIX =
 export class IllustrationService {
   private readonly logger = new Logger(IllustrationService.name);
   private readonly apiKey: string | null;
-  // dall-e-3(접근성 높음) 기본, 환경변수로 gpt-image-1 전환 가능
+  // gpt-image-1 기본 (OpenAI 신규 이미지 모델), 환경변수로 전환 가능
   private readonly model: string;
+  private readonly quality: string;
 
   constructor(private readonly config: ConfigService) {
     this.apiKey = config.get('OPENAI_API_KEY') ?? null;
-    this.model = config.get('OPENAI_IMAGE_MODEL', 'dall-e-3');
+    this.model = config.get('OPENAI_IMAGE_MODEL', 'gpt-image-1');
+    // gpt-image-1 비용/품질 균형 (low/medium/high) — 웹툰엔 medium 충분
+    this.quality = config.get('OPENAI_IMAGE_QUALITY', 'medium');
   }
 
   get enabled(): boolean {
@@ -41,8 +44,11 @@ export class IllustrationService {
       n: 1,
       size: isGptImage ? '1024x1536' : '1024x1792', // 둘 다 세로(9:16 근사)
     };
-    // dall-e-3만 response_format 지원 (gpt-image-1은 항상 b64 반환)
-    if (!isGptImage) body.response_format = 'b64_json';
+    if (isGptImage) {
+      body.quality = this.quality; // low/medium/high — 비용 조절
+    } else {
+      body.response_format = 'b64_json'; // dall-e 계열만 지원
+    }
 
     const b64 = await this.callApi(body);
     fs.writeFileSync(outPath, Buffer.from(b64, 'base64'));
