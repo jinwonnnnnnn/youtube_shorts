@@ -72,6 +72,12 @@ function escapeXml(s: string): string {
     .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
 
+// 이모지·기호 제거 (서버에 컬러 이모지 폰트 없음 → SVG 텍스트에서 tofu 박스 방지)
+const EMOJI_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE00}-\u{FE0F}\u{200D}]/gu;
+function stripEmoji(s: string): string {
+  return s.replace(EMOJI_RE, '').replace(/\s+/g, ' ').trim();
+}
+
 function buildHighlightedText(text: string, accent: string, x: number, y: number, fontSize: number): string {
   const parts: { text: string; highlight: boolean }[] = [];
   let lastIndex = 0;
@@ -191,7 +197,7 @@ export class ImageService {
 
   async generateHookFrame(bgPath: string, hookText: string, category: string, outputPath: string): Promise<string> {
     const theme = THEME[category] ?? { accent: '#ffffff', emoji: '✨', bg1: '#000', bg2: '#000' };
-    const clean = hookText.replace(/#\S+/g, '').trim();
+    const clean = stripEmoji(hookText.replace(/#\S+/g, ''));
     const isStory = STORY_CATEGORIES.includes(category);
 
     if (isStory) {
@@ -327,7 +333,7 @@ export class ImageService {
       const pillX = px(16); const pillY = px(16);
 
       // 초대형 자막 — 수직 중앙 정렬
-      const bodyLines = this.wrapLine(subtitleText, 10).slice(0, 3);
+      const bodyLines = this.wrapLine(stripEmoji(subtitleText), 10).slice(0, 3);
       const bodyFs = px(96);
       const bodyLH = bodyFs + px(24);
       const bodyBlockH = bodyLines.length * bodyLH;

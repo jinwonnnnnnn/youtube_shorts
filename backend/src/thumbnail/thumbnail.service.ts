@@ -2,33 +2,47 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import sharp from 'sharp';
 import * as path from 'path';
+import * as fs from 'fs';
 
 const TW = 1080, TH = 1920;
 
-const THEME: Record<string, { bg1: string; bg2: string; accent: string; emoji: string; badge: string }> = {
-  '유익한영상':       { bg1: '#001a08', bg2: '#003010', accent: '#00c853', emoji: '💡', badge: '꿀팁 정보' },
-  '이거누구잘못임?':  { bg1: '#0e0c14', bg2: '#1c1428', accent: '#a855f7', emoji: '⚖️', badge: '판결해줘' },
-  'Funny Stories':    { bg1: '#0c0c14', bg2: '#181828', accent: '#f59e0b', emoji: '😂', badge: '웃긴썰 실화' },
+// Twemoji SVG 디렉토리 (video 모듈과 공유, nest-cli assets로 dist에 복사됨)
+const REACTIONS_DIR = path.join(__dirname, '..', 'video', 'reactions');
+
+const THEME: Record<string, { bg1: string; bg2: string; accent: string; emojiFile: string; badge: string }> = {
+  '유익한영상':       { bg1: '#001a08', bg2: '#003010', accent: '#00c853', emojiFile: '1f4a1.svg', badge: '꿀팁 정보' },
+  '이거누구잘못임?':  { bg1: '#0e0c14', bg2: '#1c1428', accent: '#a855f7', emojiFile: '1f914.svg', badge: '판결해줘' },
+  'Funny Stories':    { bg1: '#0c0c14', bg2: '#181828', accent: '#f59e0b', emojiFile: '1f602.svg', badge: '웃긴썰 실화' },
 };
 
 function esc(s: string) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function wrapTitle(raw: string, maxChars = 11): string[] {
-  const title = raw.replace(/#\S+/g, '').trim();
-  // 물음표/느낌표 뒤에서 자르기 우선
+// 이모지·기호 제거 (서버에 컬러 이모지 폰트 없음 → tofu 박스 방지)
+const EMOJI_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE00}-\u{FE0F}\u{200D}]/gu;
+
+function stripEmoji(s: string): string {
+  return s.replace(EMOJI_RE, '').replace(/\s+/g, ' ').trim();
+}
+
+// 그리디 워드랩 — 공백 제외 글자 수 기준으로 줄당 maxChars 이하 보장 (캔버스 오버플로 방지)
+function wrapTitle(raw: string, maxChars = 10): string[] {
+  const title = stripEmoji(raw.replace(/#\S+/g, ''));
+  const words = title.split(' ').filter(Boolean);
   const lines: string[] = [];
   let cur = '';
-  for (const ch of [...title]) {
-    cur += ch;
-    if (cur.length >= maxChars && /[\s?!？！。,，]/.test(ch)) {
-      lines.push(cur.trim());
-      cur = '';
+  for (const w of words) {
+    const candidate = cur ? `${cur} ${w}` : w;
+    if (cur && candidate.replace(/\s/g, '').length > maxChars) {
+      lines.push(cur);
+      cur = w;
+    } else {
+      cur = candidate;
     }
   }
-  if (cur.trim()) lines.push(cur.trim());
-  return lines.length ? lines.slice(0, 4) : [title.slice(0, 22)];
+  if (cur) lines.push(cur);
+  return lines.length ? lines.slice(0, 4) : [title.slice(0, 20)];
 }
 
 @Injectable()
@@ -41,11 +55,19 @@ export class ThumbnailService {
   }
 
   async generate(title: string, category: string, uploadId: string): Promise<string> {
-    const theme = THEME[category] ?? { bg1: '#0a0a0a', bg2: '#1a1a1a', accent: '#ffffff', emoji: '✨', badge: 'SHORTS' };
+    const theme = THEME[category] ?? { bg1: '#0a0a0a', bg2: '#1a1a1a', accent: '#ffffff', emojiFile: '', badge: 'SHORTS' };
     const outPath = path.join(this.outputDir, `${uploadId}_thumb.jpg`);
 
-    const lines = wrapTitle(title);
-    const fontSize = lines.some(l => l.length > 10) ? 108 : 124;
+    // Twemoji PNG 합성 준비 (서버에 컬러 이모지 폰트 없음 → SVG 직접 합성)
+    const emojiSize = 320;
+    const emojiLeft = Math.round((TW - emojiSize) / 2);
+    const blockYForEmoji = TH * 0.34;
+    const emojiTop = Math.round(blockYForEmoji - 80 - emojiSize + 40);
+    const emojiPath = theme.emojiFile ? path.join(REACTIONS_DIR, theme.emojiFile) : '';
+
+    const lines = wrapTitle(title, 9);
+    const maxLineLen = Math.max(...lines.map((l) => l.replace(/\s/g, '').length));
+    const fontSize = maxLineLen > 7 ? 104 : 118;
     const lineH = fontSize + 24;
     const blockH = lines.length * lineH;
     const blockY = TH * 0.34;
@@ -92,9 +114,7 @@ export class ThumbnailService {
   <!-- 상단 강조선 -->
   <rect x="0" y="0" width="${TW}" height="18" fill="${theme.accent}"/>
 
-  <!-- 대형 이모지 -->
-  <text x="${TW / 2}" y="${blockY - 80}"
-    font-size="280" text-anchor="middle" dominant-baseline="auto">${theme.emoji}</text>
+  <!-- 대형 이모지는 Twemoji PNG로 합성 (아래 composite 단계) -->
 
   <!-- 제목 텍스트 배경 -->
   <rect x="0" y="${boxY}" width="${TW}" height="${boxH}" fill="url(#boxGrad)"/>
@@ -119,10 +139,22 @@ export class ThumbnailService {
     font-family="'Noto Sans KR',sans-serif"
     font-size="40" font-weight="700"
     fill="${theme.accent}" text-anchor="middle"
-    opacity="0.9">끝까지 보면 알려드림 👇</text>
+    opacity="0.9">끝까지 보면 알려드림 ▼</text>
 </svg>`;
 
-    await sharp(Buffer.from(svg)).resize(TW, TH).jpeg({ quality: 95 }).toFile(outPath);
+    const base = sharp(Buffer.from(svg)).resize(TW, TH);
+
+    // Twemoji 이모지 합성 (SVG 폰트 깨짐 방지)
+    if (emojiPath && fs.existsSync(emojiPath)) {
+      try {
+        const emojiPng = await sharp(emojiPath).resize(emojiSize, emojiSize).png().toBuffer();
+        base.composite([{ input: emojiPng, left: emojiLeft, top: Math.max(30, emojiTop) }]);
+      } catch (e) {
+        this.logger.warn(`썸네일 이모지 합성 실패 (무시): ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+
+    await base.jpeg({ quality: 95 }).toFile(outPath);
     this.logger.log(`썸네일 생성: ${outPath}`);
     return outPath;
   }
