@@ -5,6 +5,28 @@
 
 ---
 
+## 2026-10-02 — 음성 자연스럽게(OpenAI TTS) + 헤더 확대 + rate limit 대응
+
+### 음성 (TTS)
+- **문제**: ElevenLabs 키가 text_to_speech 권한 없어 401 → 계속 Google Wavenet-D(로봇같음) 폴백
+- **해결**: OpenAI gpt-4o-mini-tts를 1순위 추가. 사용자 선택으로 **coral 음성 + speed 1.2**
+  - 폴백 순서: OpenAI → ElevenLabs → Google/Edge
+  - OPENAI_TTS_VOICE / OPENAI_TTS_SPEED 환경변수로 조절 가능
+
+### 헤더 확대
+- 커뮤니티 헤더 제목 px30→px44, 태그/메타 확대 + stroke (하단 자막 대비 너무 작던 문제)
+
+### 일러스트 rate limit
+- **문제**: tier-1 gpt-image-1 분당 5장 제한 → 6장 병렬 요청 시 6번째 429 → 전체 다크 폴백
+- **해결**: 장면 6→5장 + IllustrationService 429 재시도(최대 3회, 대기시간 파싱)
+
+### E2E 검증
+- youtu.be/V1aQ_Rr2VPs "판매자가 건넨 아이폰 들었는데 반전"
+- 일러스트 5장 전부 생성(429 없음) + coral 음성 + 큰 헤더 확인 ✓
+- 참고: 테스트 중 업로드된 저퀄 영상 2개(49sIb-_mpTg 구음성, 9lH7Lz77e6w 다크폴백)는 삭제 권장
+
+---
+
 ## 2026-10-02 — AI 웹툰 일러스트 생성 추가 (레퍼런스 "썰 채널" 스타일)
 
 ### 배경
