@@ -5,6 +5,32 @@
 
 ---
 
+## 2026-10-02 — AI 웹툰 일러스트 생성 추가 (레퍼런스 "썰 채널" 스타일)
+
+### 배경
+- **문제**: 정적 다크 테마는 레퍼런스 고퀄 썰 채널("고전 레전드 썰") 대비 밋밋
+- **분석**: Playwright로 레퍼런스 영상 스크린샷 캡처 → 퀄리티 핵심은 **beat별 AI 웹툰 일러스트** + 커뮤니티 카드 헤더 (게임 배경 아님)
+
+### 구현
+- `IllustrationService` 신규: OpenAI 이미지 API(dall-e-3 기본, gpt-image-1 전환 가능) 래퍼
+  - 공통 스타일 프리픽스로 일관성 유지, graceful 실패
+- `ContentService.generateScenePrompts()`: 스크립트 → 6개 장면 영어 이미지 프롬프트 (Haiku)
+- `ImageService.generateIllustratedFrame()`: 일러스트 full-bleed 배경 + 커뮤니티 헤더(상단 스크림) + 대형 자막(하단 스크림) 합성
+- `VideoService`: 스토리 카테고리 + OPENAI_KEY + 장면프롬프트 존재 시 일러스트 경로, 아니면 다크 테마 폴백
+  - 자막 청크를 시간 비례로 장면에 매핑, 일러스트는 병렬 생성
+- `SchedulerService`: 스토리 카테고리에 한해 장면 프롬프트 생성 → assemble 전달
+
+### 비용/운영
+- dall-e-3 1024x1792 × 6장 = 약 $0.24/영상 (1영상/일 → 월 ~$7)
+- OPENAI_API_KEY: Fly secret + 로컬 .env 등록 (하드코딩 금지)
+- 크레딧 없거나 생성 실패 시 자동으로 다크 테마 폴백 (안전)
+
+### 검증
+- 로컬에서 stand-in 이미지로 합성 레이아웃 확인 (헤더+일러스트+자막 정상)
+- 실제 OpenAI 생성은 크레딧 충전 후 E2E 예정
+
+---
+
 ## 2026-10-02 — 이모지 tofu 박스 수정 + 썸네일 Twemoji 합성
 
 ### 썸네일 이모지 깨짐 (01F602 코드박스)

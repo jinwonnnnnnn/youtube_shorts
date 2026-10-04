@@ -491,6 +491,45 @@ JSON 배열만 응답:
     }
   }
 
+  /**
+   * 스크립트를 N개 장면으로 나눠 각 장면의 영어 이미지 프롬프트 생성.
+   * (AI 웹툰 일러스트용 — 장면이 나레이션 흐름에 맞게 순차 전개)
+   */
+  async generateScenePrompts(script: string, category: string, count = 6): Promise<string[]> {
+    const genre = category === '이거누구잘못임?' ? '연애·커플 갈등 사연' : '웃긴·황당 일상썰';
+    const prompt = `다음 한국어 ${genre} 나레이션을 ${count}개 장면으로 나눠서,
+각 장면을 묘사하는 영어 이미지 생성 프롬프트를 만들어줘.
+
+규칙:
+- 순서대로 스토리 흐름을 따라갈 것 (도입→전개→반전→마무리)
+- 각 프롬프트는 한 문장, 장면의 인물·행동·감정·배경을 구체적으로 (영어)
+- 등장인물 외모를 일관되게 유지 (예: "young Korean office worker")
+- 글자·말풍선 묘사 금지 (이미지에 텍스트가 들어가면 안 됨)
+
+나레이션:
+${script}
+
+JSON 배열만 응답 (정확히 ${count}개):
+["scene 1 english prompt", "scene 2 english prompt", ...]`;
+
+    try {
+      const res = await this.client.messages.create({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 1000,
+        messages: [{ role: 'user', content: prompt }],
+      });
+      const text = res.content[0].type === 'text' ? res.content[0].text : '';
+      const match = text.match(/\[[\s\S]*\]/);
+      if (!match) throw new Error('JSON 배열 파싱 실패');
+      const prompts = JSON.parse(match[0]) as string[];
+      this.logger.log(`[Scene] 장면 프롬프트 ${prompts.length}개 생성`);
+      return prompts.filter((p) => typeof p === 'string' && p.length > 0);
+    } catch (e) {
+      this.logger.warn(`[Scene] 장면 프롬프트 생성 실패: ${e}`);
+      return [];
+    }
+  }
+
   async generateContent(
     categoryOverride?: string,
     recentTitles: string[] = [],

@@ -151,6 +151,13 @@ export class SchedulerService {
         if (mp) musicPath = mp;
       } catch { /* 배경음악 실패해도 영상 진행 */ }
 
+      // AI 웹툰 일러스트용 장면 프롬프트 (스토리 카테고리만)
+      let scenePrompts: string[] | undefined;
+      if (generated.category === 'Funny Stories' || generated.category === '이거누구잘못임?') {
+        this.agentEvents.emit('production', 'working', 'AI 웹툰 일러스트 생성 중...', { category: generated.category });
+        scenePrompts = await this.content.generateScenePrompts(generated.script, generated.category, 6);
+      }
+
       const videoPath = await this.video.assemble({
         audioPath,
         vttPath,
@@ -160,6 +167,7 @@ export class SchedulerService {
         pexelsQuery: generated.pexelsQuery,
         script: generated.script,
         musicPath,
+        scenePrompts,
       });
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.VIDEO_ASSEMBLED, { videoPath });
       this.agentEvents.emit('production', 'done', '영상 조립 완료! YouTube 업로드 중...', { category: generated.category });

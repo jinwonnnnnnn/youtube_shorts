@@ -152,6 +152,104 @@ export class ImageService {
     return sharp(svgPath).resize(size, size).png().toBuffer();
   }
 
+  /**
+   * AI 일러스트 배경 위에 커뮤니티 헤더 + 자막을 합성 (레퍼런스 "썰 채널" 스타일).
+   * illustrationPath: OpenAI로 생성한 세로 일러스트.
+   * isHook=true면 제목을, 아니면 자막 청크를 크게 표시.
+   */
+  async generateIllustratedFrame(
+    illustrationPath: string,
+    text: string,
+    category: string,
+    videoTitle: string,
+    progress: number,
+    isHook: boolean,
+    outputPath: string,
+  ): Promise<string> {
+    const isJudge = category === '이거누구잘못임?';
+    const storyDark = STORY_DARK_THEME[category] ?? { accent: '#f59e0b', tag: '웃긴썰', bg1: '#0c0c14', bg2: '#181828' };
+    const accent = storyDark.accent;
+    const tagText = storyDark.tag;
+    const cleanTitle = stripEmoji(videoTitle.replace(/#\S+/g, ''));
+    const meta = this.communityMeta(cleanTitle, category);
+    const padX = px(20);
+
+    // ── 커뮤니티 카드 헤더 (상단) ──
+    const tagH = px(30); const tagW = px(tagText === '판결썰' ? 86 : 72);
+    const tagY = px(16);
+    const hTitleLines = this.wrapLine(cleanTitle, 18).slice(0, 2);
+    const hTitleFs = px(30);
+    const hTitleLH = hTitleFs + px(6);
+    const hTitleStartY = tagY + tagH + px(14);
+    const hTitleBlockH = hTitleLines.length * hTitleLH;
+    const metaY = hTitleStartY + hTitleBlockH + px(8);
+    const headerH = metaY + px(14);
+
+    const hTitleTexts = hTitleLines.map((line, i) => `
+  <text x="${padX}" y="${hTitleStartY + i * hTitleLH + hTitleFs}"
+    font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif"
+    font-size="${hTitleFs}" font-weight="800" fill="white" letter-spacing="-0.3">${escapeXml(line)}</text>`).join('');
+
+    // ── 자막/제목 본문 (하단, 스크림 위) ──
+    const bodyText = isHook ? cleanTitle : stripEmoji(text);
+    const bodyLines = this.wrapLine(bodyText, isHook ? 12 : 11).slice(0, isHook ? 3 : 2);
+    const bodyFs = isHook ? px(72) : px(80);
+    const bodyLH = bodyFs + px(16);
+    const bodyBlockH = bodyLines.length * bodyLH;
+    const subScrimTop = H - bodyBlockH - px(130);
+    const bodyTopY = H - bodyBlockH - px(80);
+
+    const bodyTexts = bodyLines.map((line, i) => `
+  <text x="${W / 2}" y="${bodyTopY + i * bodyLH + Math.round(bodyFs * 0.85)}"
+    font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif"
+    font-size="${bodyFs}" font-weight="900" fill="white" text-anchor="middle"
+    stroke="black" stroke-width="${px(9)}" paint-order="stroke"
+    letter-spacing="-1">${escapeXml(line)}</text>`).join('');
+
+    const progBarY = H - px(22);
+    const progBarW = Math.max(px(12), Math.round((W - px(32)) * Math.min(progress, 1)));
+    const ctaText = isHook ? (isJudge ? '판결 들어갑니다 👇' : '끝까지 봐야 됨 👇') : '';
+
+    const svg = `
+<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="topScrim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="black" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="black" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="botScrim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="black" stop-opacity="0"/>
+      <stop offset="60%" stop-color="black" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="black" stop-opacity="0.92"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="${W}" height="${headerH + px(30)}" fill="url(#topScrim)"/>
+  <rect x="0" y="${subScrimTop}" width="${W}" height="${H - subScrimTop}" fill="url(#botScrim)"/>
+  <rect x="0" y="0" width="${W}" height="${px(5)}" fill="${accent}"/>
+  <rect x="${padX}" y="${tagY}" width="${tagW}" height="${tagH}" rx="${Math.round(tagH / 2)}" fill="${accent}"/>
+  <text x="${padX + Math.round(tagW / 2)}" y="${tagY + Math.round(tagH * 0.7)}"
+    font-family="'Noto Sans KR',sans-serif" font-size="${px(19)}" font-weight="700" fill="white" text-anchor="middle">${tagText}</text>
+  ${hTitleTexts}
+  <text x="${padX}" y="${metaY}"
+    font-family="'Noto Sans KR',sans-serif" font-size="${px(18)}" fill="#d1d5db">${escapeXml(meta.username)} · 조회 ${meta.views} · 댓글 ${meta.comments}</text>
+  ${bodyTexts}
+  ${ctaText ? `<text x="${W / 2}" y="${H - px(44)}" font-family="'Noto Sans KR',sans-serif" font-size="${px(26)}" font-weight="800" fill="${accent}" text-anchor="middle">${ctaText}</text>` : ''}
+  <rect x="${px(16)}" y="${progBarY}" width="${W - px(32)}" height="${px(5)}" fill="rgba(255,255,255,0.2)" rx="${px(2)}"/>
+  <rect x="${px(16)}" y="${progBarY}" width="${progBarW}" height="${px(5)}" fill="${accent}" rx="${px(2)}"/>
+</svg>`.trim();
+
+    // 일러스트를 540×960 cover로 리사이즈 후 오버레이 합성
+    const bg = await sharp(illustrationPath)
+      .resize(W, H, { fit: 'cover', position: 'attention' })
+      .toBuffer();
+
+    await sharp(bg)
+      .composite([{ input: Buffer.from(svg), blend: 'over' }])
+      .png()
+      .toFile(outputPath);
+    return outputPath;
+  }
+
   async generateBackground(category: string, title: string, outputDir: string, uploadId: string): Promise<string> {
     const theme = THEME[category] ?? { bg1: '#0a0a0a', bg2: '#1a1a1a', accent: '#ffffff', emoji: '✨' };
     const outPath = path.join(outputDir, `${uploadId}_bg.png`);

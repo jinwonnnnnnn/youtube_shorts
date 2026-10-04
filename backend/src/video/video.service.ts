@@ -6,6 +6,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ImageService, STORY_CATEGORIES } from './image.service';
 import { FootageService } from '../footage/footage.service';
+import { IllustrationService } from '../illustration/illustration.service';
 
 export interface VideoAssembleOptions {
   audioPath: string;
@@ -16,6 +17,7 @@ export interface VideoAssembleOptions {
   pexelsQuery?: string;
   script?: string; // Claude 원본 스크립트 — VTT 텍스트 대신 사용 (공백 보장)
   musicPath?: string;
+  scenePrompts?: string[]; // AI 일러스트용 장면별 영어 프롬프트
 }
 
 @Injectable()
@@ -27,13 +29,14 @@ export class VideoService {
     private readonly config: ConfigService,
     private readonly imageService: ImageService,
     private readonly footage: FootageService,
+    private readonly illustration: IllustrationService,
   ) {
     this.outputDir = config.get('VIDEO_OUTPUT_DIR', './generated/videos');
     fs.mkdirSync(this.outputDir, { recursive: true });
   }
 
   async assemble(options: VideoAssembleOptions): Promise<string> {
-    const { audioPath, vttPath, title, category, uploadId, pexelsQuery, script, musicPath } = options;
+    const { audioPath, vttPath, title, category, uploadId, pexelsQuery, script, musicPath, scenePrompts } = options;
     const outputPath = path.join(this.outputDir, `${uploadId}.mp4`);
     const audioDuration = await this.getAudioDuration(audioPath);
     const vttContent = fs.readFileSync(vttPath, 'utf8');
@@ -63,7 +66,34 @@ export class VideoService {
     let frames: { framePath: string; start: number; end: number }[];
     const extractedBgFrames: string[] = [];
 
-    if (footagePath) {
+    // 2z. AI 일러스트 배경 (스토리 카테고리 + OpenAI 키 + 장면 프롬프트 존재 시)
+    const illustrations = isStoryCategory && this.illustration.enabled && scenePrompts && scenePrompts.length > 0
+      ? await this.generateIllustrations(scenePrompts, uploadId)
+      : [];
+
+    if (illustrations.length > 0) {
+      this.logger.log(`AI 일러스트 ${illustrations.length}개 기반 프레임 생성 중...`);
+      extractedBgFrames.push(...illustrations);
+      const allFrames: { framePath: string; start: number; end: number; isHook?: boolean }[] = [];
+      const sceneOf = (t: number) =>
+        Math.min(illustrations.length - 1, Math.floor((t / audioDuration) * illustrations.length));
+
+      // 훅 프레임 (첫 일러스트)
+      const hookPath = path.join(this.outputDir, `${uploadId}_hook.png`);
+      await this.imageService.generateIllustratedFrame(illustrations[0], title, category, title, 0, true, hookPath);
+      allFrames.push({ framePath: hookPath, start: 0, end: 1.8, isHook: true });
+
+      for (let i = 0; i < subtitleChunks.length; i++) {
+        const chunk = subtitleChunks[i];
+        const mid = (chunk.start + chunk.end) / 2;
+        const bg = illustrations[sceneOf(mid)];
+        const framePath = path.join(this.outputDir, `${uploadId}_sub_${String(i).padStart(4, '0')}.png`);
+        await this.imageService.generateIllustratedFrame(bg, chunk.text, category, title, chunk.end / audioDuration, false, framePath);
+        allFrames.push({ framePath, start: chunk.start, end: chunk.end });
+      }
+      this.logger.log(`총 ${allFrames.length}개 프레임 생성 완료 (AI 일러스트 배경)`);
+      frames = allFrames;
+    } else if (footagePath) {
       // 2a. Pexels footage → 각 자막 타임스탬프에서 프레임 추출
       this.logger.log('footage 프레임 기반 자막 생성 중...');
       const chunks = subtitleChunks;
@@ -376,6 +406,25 @@ export class VideoService {
     if (buf.trim()) chunks.push({ text: buf.trim(), start: bufStart, end: bufEnd });
 
     return chunks;
+  }
+
+  /**
+   * 장면 프롬프트 배열 → 일러스트 PNG 병렬 생성.
+   * 하나라도 실패하면 [] 반환 → 호출부에서 다크 테마로 폴백 (일관성 유지).
+   */
+  private async generateIllustrations(scenePrompts: string[], uploadId: string): Promise<string[]> {
+    try {
+      const results = await Promise.all(
+        scenePrompts.map((prompt, i) => {
+          const out = path.join(this.outputDir, `${uploadId}_ill_${i}.png`);
+          return this.illustration.generate(prompt, out);
+        }),
+      );
+      return results;
+    } catch (e) {
+      this.logger.warn(`AI 일러스트 생성 실패, 다크 테마로 폴백: ${e instanceof Error ? e.message : String(e)}`);
+      return [];
+    }
   }
 
   private getAudioDuration(audioPath: string): Promise<number> {
