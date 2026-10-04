@@ -155,7 +155,7 @@ export class SchedulerService {
       let scenePrompts: string[] | undefined;
       if (generated.category === 'Funny Stories' || generated.category === '이거누구잘못임?') {
         this.agentEvents.emit('production', 'working', 'AI 웹툰 일러스트 생성 중...', { category: generated.category });
-        scenePrompts = await this.content.generateScenePrompts(generated.script, generated.category, 6);
+        scenePrompts = await this.content.generateScenePrompts(generated.script, generated.category, 5);
       }
 
       const videoPath = await this.video.assemble({

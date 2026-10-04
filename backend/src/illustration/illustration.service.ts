@@ -50,7 +50,22 @@ export class IllustrationService {
       body.response_format = 'b64_json'; // dall-e 계열만 지원
     }
 
-    const b64 = await this.callApi(body);
+    // 429(분당 이미지 제한) 시 대기 후 재시도 — tier-1은 분당 5장 제한
+    let b64 = '';
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        b64 = await this.callApi(body);
+        break;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        const is429 = msg.includes('429') || msg.toLowerCase().includes('rate limit');
+        if (!is429 || attempt === 3) throw e;
+        const waitMatch = msg.match(/try again in (\d+(?:\.\d+)?)s/i);
+        const waitMs = (waitMatch ? parseFloat(waitMatch[1]) : 15) * 1000 + 1500;
+        this.logger.warn(`일러스트 429 rate limit, ${Math.round(waitMs / 1000)}s 후 재시도 (${attempt + 1}/3)`);
+        await new Promise((r) => setTimeout(r, waitMs));
+      }
+    }
     fs.writeFileSync(outPath, Buffer.from(b64, 'base64'));
     this.logger.log(`일러스트 생성: ${outPath} (${this.model})`);
     return outPath;
