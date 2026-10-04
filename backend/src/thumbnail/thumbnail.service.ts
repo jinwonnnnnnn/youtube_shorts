@@ -7,8 +7,8 @@ const TW = 1080, TH = 1920;
 
 const THEME: Record<string, { bg1: string; bg2: string; accent: string; emoji: string; badge: string }> = {
   '유익한영상':       { bg1: '#001a08', bg2: '#003010', accent: '#00c853', emoji: '💡', badge: '꿀팁 정보' },
-  '이거누구잘못임?':  { bg1: '#1a0015', bg2: '#300025', accent: '#ff3399', emoji: '⚖️', badge: '판결해줘' },
-  'Funny Stories':    { bg1: '#181000', bg2: '#2a1c00', accent: '#ffd600', emoji: '😂', badge: '웃긴썰 실화' },
+  '이거누구잘못임?':  { bg1: '#0e0c14', bg2: '#1c1428', accent: '#a855f7', emoji: '⚖️', badge: '판결해줘' },
+  'Funny Stories':    { bg1: '#0c0c14', bg2: '#181828', accent: '#f59e0b', emoji: '😂', badge: '웃긴썰 실화' },
 };
 
 function esc(s: string) {

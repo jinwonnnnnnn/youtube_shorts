@@ -47,6 +47,12 @@ const THEME: Record<string, { bg1: string; bg2: string; accent: string; emoji: s
   'Funny Stories':    { bg1: '#090909', bg2: '#111111', accent: '#ffcc00', emoji: '😂' },
 };
 
+// 스토리 카테고리 다크 테마 (흰 배경 폐기 → 다크 그라디언트)
+const STORY_DARK_THEME: Record<string, { bg1: string; bg2: string; accent: string; tag: string }> = {
+  'Funny Stories':   { bg1: '#0c0c14', bg2: '#181828', accent: '#f59e0b', tag: '웃긴썰' },
+  '이거누구잘못임?': { bg1: '#0e0c14', bg2: '#1c1428', accent: '#a855f7', tag: '판결썰' },
+};
+
 // 텍스트 중심 스타일 카테고리 (Pexels 불필요)
 export const STORY_CATEGORIES = ['Funny Stories', '이거누구잘못임?'];
 
@@ -145,9 +151,17 @@ export class ImageService {
     const outPath = path.join(outputDir, `${uploadId}_bg.png`);
     const isStory = STORY_CATEGORIES.includes(category);
 
+    const storyDark = STORY_DARK_THEME[category];
     const svg = isStory ? `
 <svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
-  <rect width="${W}" height="${H}" fill="white"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="${storyDark?.bg1 ?? '#0c0c14'}"/>
+      <stop offset="50%" stop-color="${storyDark?.bg2 ?? '#181828'}"/>
+      <stop offset="100%" stop-color="${storyDark?.bg1 ?? '#0c0c14'}"/>
+    </linearGradient>
+  </defs>
+  <rect width="${W}" height="${H}" fill="url(#bg)"/>
 </svg>`.trim() : `
 <svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
   <defs>
@@ -181,61 +195,47 @@ export class ImageService {
     const isStory = STORY_CATEGORIES.includes(category);
 
     if (isStory) {
-      const meta = this.communityMeta(clean, category);
       const isJudge = category === '이거누구잘못임?';
-      const tagText = isJudge ? '판결썰' : '유머';
-      const tagColor = isJudge ? '#7c3aed' : '#ea580c';
-      const accentColor = isJudge ? '#7c3aed' : '#ea580c';
+      const storyDark = STORY_DARK_THEME[category] ?? { accent: '#f59e0b', tag: '웃긴썰', bg1: '#0c0c14', bg2: '#181828' };
+      const accent = storyDark.accent;
+      const tagText = storyDark.tag;
 
-      const padX = px(20);
-      const padTop = px(20);
+      // 카테고리 pill — 상단 중앙
+      const pillW = px(160); const pillH = px(52);
+      const pillX = Math.round((W - pillW) / 2);
+      const pillY = px(28);
 
-      // 카테고리 태그 pill
-      const tagFs = px(22);
-      const tagPadX = px(14); const tagPadY = px(8);
-      const tagH = tagFs + tagPadY * 2;
-      const tagW = px(tagText === '판결썰' ? 70 : 48);
-      const tagY = padTop;
-      const tagEnd = tagY + tagH;
-
-      // 제목
-      const titleLines = this.wrapLine(clean, 14).slice(0, 2);
-      const titleFs = px(56);
-      const titleLH = titleFs + px(10);
-      const titleStartY = tagEnd + px(16);
-      const titleBlockH = titleLines.length * titleLH;
-
-      // 메타 + 구분선
-      const metaY = titleStartY + titleBlockH + px(14);
-      const divY = metaY + px(24);
-      const headerEnd = divY + px(12);
-
-      // 이모지 (콘텐츠 중앙, 보따리 featured image)
-      const emojiSize = px(420);
-      const ctaY = H - px(60);
-      const contentH = ctaY - px(40) - headerEnd;
-      const emojiTop = headerEnd + Math.round((contentH - emojiSize) / 2) - px(20);
+      // Twemoji 이모지 — 중앙 상단
+      const emojiSize = px(280);
+      const emojiTop = px(110);
       const emojiLeft = Math.round((W - emojiSize) / 2);
 
+      // 제목 텍스트 — 이모지 아래, 흰색 대형
+      const titleLines = this.wrapLine(clean, 13).slice(0, 3);
+      const titleFs = px(72);
+      const titleLH = titleFs + px(16);
+      const titleStartY = px(420);
+
       const titleTexts = titleLines.map((line, i) => `
-  <text x="${padX}" y="${titleStartY + (i + 1) * titleLH - px(6)}"
+  <text x="${W / 2}" y="${titleStartY + i * titleLH + Math.round(titleFs * 0.88)}"
     font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif"
-    font-size="${titleFs}" font-weight="800" fill="#111111" letter-spacing="-0.5">${escapeXml(line)}</text>`).join('');
+    font-size="${titleFs}" font-weight="900" fill="white" text-anchor="middle"
+    stroke="rgba(0,0,0,0.85)" stroke-width="${px(5)}" paint-order="stroke"
+    letter-spacing="-0.5">${escapeXml(line)}</text>`).join('');
 
       const svg = `
 <svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
-  <rect width="${W}" height="${H}" fill="#fafafa"/>
-  <rect x="${padX}" y="${tagY}" width="${tagW}" height="${tagH}" rx="${tagH / 2}" fill="${tagColor}"/>
-  <text x="${padX + tagPadX}" y="${tagY + tagPadY + tagFs - px(2)}"
-    font-family="'Noto Sans KR',sans-serif" font-size="${tagFs}" font-weight="700" fill="white">${tagText}</text>
+  <rect x="0" y="0" width="${W}" height="${px(6)}" fill="${accent}"/>
+  <rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="${Math.round(pillH / 2)}" fill="${accent}" opacity="0.18"/>
+  <rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="${Math.round(pillH / 2)}" fill="none" stroke="${accent}" stroke-width="${px(2)}"/>
+  <text x="${W / 2}" y="${pillY + Math.round(pillH * 0.68)}"
+    font-family="'Noto Sans KR',sans-serif"
+    font-size="${px(28)}" font-weight="800" fill="${accent}" text-anchor="middle">${tagText}</text>
   ${titleTexts}
-  <text x="${padX}" y="${metaY}"
+  <rect x="0" y="${H - px(88)}" width="${W}" height="${px(1)}" fill="${accent}" opacity="0.3"/>
+  <text x="${W / 2}" y="${H - px(44)}"
     font-family="'Noto Sans KR',sans-serif"
-    font-size="${px(20)}" fill="#9ca3af">${escapeXml(meta.username)} · 조회 ${meta.views} · 댓글 ${meta.comments}</text>
-  <rect x="${padX}" y="${divY}" width="${W - padX * 2}" height="1" fill="#e5e7eb"/>
-  <text x="${W / 2}" y="${ctaY}"
-    font-family="'Noto Sans KR',sans-serif"
-    font-size="${px(24)}" font-weight="700" fill="${accentColor}" text-anchor="middle">${isJudge ? '댓글로 판결해주세요 ▼' : '끝까지 봐야 됨 ▼'}</text>
+    font-size="${px(30)}" font-weight="800" fill="${accent}" text-anchor="middle">${isJudge ? '판결해줘 댓글로 👇' : '끝까지 봐야 됨 👇'}</text>
 </svg>`.trim();
 
       const composites: OverlayOptions[] = [{ input: Buffer.from(svg), blend: 'over' }];
@@ -243,12 +243,7 @@ export class ImageService {
       if (reactionFile) {
         try {
           const reactionPng = await this.reactionToPng(reactionFile, emojiSize);
-          composites.push({
-            input: reactionPng,
-            left: emojiLeft,
-            top: Math.max(headerEnd + px(8), emojiTop),
-            blend: 'over',
-          });
+          composites.push({ input: reactionPng, left: emojiLeft, top: emojiTop, blend: 'over' });
         } catch (e) {
           this.logger.warn(`반응 이모지 합성 실패: ${e}`);
         }
@@ -322,92 +317,49 @@ export class ImageService {
     const progressBarH = px(5);
 
     if (isStory) {
-      const cleanTitle = (videoTitle ?? subtitleText).replace(/#\S+/g, '').trim();
-      const meta = this.communityMeta(cleanTitle, category);
-      const isJudge = category === '이거누구잘못임?';
-      const tagColor = isJudge ? '#7c3aed' : '#ea580c';
-      const tagText = isJudge ? '판결썰' : '유머';
+      const storyDark = STORY_DARK_THEME[category] ?? { accent: '#f59e0b', tag: '웃긴썰', bg1: '#0c0c14', bg2: '#181828' };
+      const accent = storyDark.accent;
+      const tagText = storyDark.tag;
 
-      const padX = px(20);
+      // 소형 카테고리 pill — 좌상단
+      const pillH = px(32);
+      const pillW = px(tagText === '판결썰' ? 82 : 68);
+      const pillX = px(16); const pillY = px(16);
 
-      // ── 슬림 헤더 ───────────────────────────────
-      const hTitleFs = px(36);
-      const hTitleLH = hTitleFs + px(6);
-      const headerTitleLines = this.wrapLine(cleanTitle, 16).slice(0, 2);
-      const headerTitleH = headerTitleLines.length * hTitleLH;
-      const tagH = px(24); const tagW = px(tagText === '판결썰' ? 70 : 48);
-      const tagY = px(10);
-      const tagEnd = tagY + tagH + px(8);
-      const hMetaY = tagEnd + headerTitleH + px(10);
-      const hDivY = hMetaY + px(18);
-      const headerEnd = hDivY + px(10);
-
-      const headerTitleTexts = headerTitleLines.map((line, i) => `
-  <text x="${padX}" y="${tagEnd + (i + 1) * hTitleLH - px(4)}"
-    font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif"
-    font-size="${hTitleFs}" font-weight="800" fill="#111111" letter-spacing="-0.3">${escapeXml(line)}</text>`).join('');
-
-      // ── 본문 자막 (인용구 스타일) ────────────────
-      const bodyLines = this.wrapLine(subtitleText, 11).slice(0, 3);
-      const bodyFs = px(68);
-      const bodyLH = bodyFs + px(16);
+      // 초대형 자막 — 수직 중앙 정렬
+      const bodyLines = this.wrapLine(subtitleText, 10).slice(0, 3);
+      const bodyFs = px(96);
+      const bodyLH = bodyFs + px(24);
       const bodyBlockH = bodyLines.length * bodyLH;
-      const progBarY = H - px(32);
-      const contentZoneH = progBarY - px(20) - headerEnd;
-      const bodyTopY = headerEnd + Math.round((contentZoneH - bodyBlockH) / 2);
+      const textZoneTop = pillY + pillH + px(20);
+      const textZoneBottom = H - px(50);
+      const bodyTopY = textZoneTop + Math.round((textZoneBottom - textZoneTop - bodyBlockH) / 2);
 
-      // 큰 여는 따옴표 (배경 장식)
-      const quoteDecorY = bodyTopY - px(10);
-      const quoteFs = px(120);
+      // 진행 바
+      const progBarY = H - px(24);
+      const progBarW = Math.max(px(12), Math.round((W - px(32)) * Math.min(progress, 1)));
 
       const bodyTexts = bodyLines.map((line, i) => `
-  <text x="${W / 2}" y="${bodyTopY + i * bodyLH + bodyFs * 0.88}"
-    font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif"
-    font-size="${bodyFs}" font-weight="800" fill="#111111" text-anchor="middle"
-    letter-spacing="-0.5">${escapeXml(line)}</text>`).join('');
-
-      const progW = Math.max(px(12), Math.round((W - padX * 2) * Math.min(progress, 1)));
+  <text x=”${W / 2}” y=”${bodyTopY + i * bodyLH + Math.round(bodyFs * 0.88)}”
+    font-family=”'Noto Sans KR','Apple SD Gothic Neo',sans-serif”
+    font-size=”${bodyFs}” font-weight=”900” fill=”white” text-anchor=”middle”
+    stroke=”black” stroke-width=”${px(10)}” paint-order=”stroke”
+    letter-spacing=”-1”>${escapeXml(line)}</text>`).join('');
 
       const svg = `
-<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
-  <rect width="${W}" height="${H}" fill="#fafafa"/>
-  <rect x="${padX}" y="${tagY}" width="${tagW}" height="${tagH}" rx="${tagH / 2}" fill="${tagColor}"/>
-  <text x="${padX + px(10)}" y="${tagY + tagH - px(4)}"
-    font-family="'Noto Sans KR',sans-serif" font-size="${px(18)}" font-weight="700" fill="white">${tagText}</text>
-  ${headerTitleTexts}
-  <text x="${padX}" y="${hMetaY}"
-    font-family="'Noto Sans KR',sans-serif"
-    font-size="${px(18)}" fill="#9ca3af">${escapeXml(meta.username)} · 조회 ${meta.views}</text>
-  <rect x="${padX}" y="${hDivY}" width="${W - padX * 2}" height="1" fill="#e5e7eb"/>
-  <text x="${padX - px(4)}" y="${quoteDecorY + quoteFs * 0.8}"
-    font-family="Georgia,serif" font-size="${quoteFs}" fill="#f3f4f6" font-weight="900"
-    dominant-baseline="auto">“</text>
+<svg width=”${W}” height=”${H}” xmlns=”http://www.w3.org/2000/svg”>
+  <rect x=”0” y=”0” width=”${W}” height=”${px(4)}” fill=”${accent}”/>
+  <rect x=”${pillX}” y=”${pillY}” width=”${pillW}” height=”${pillH}” rx=”${Math.round(pillH / 2)}” fill=”${accent}”/>
+  <text x=”${pillX + Math.round(pillW / 2)}” y=”${pillY + Math.round(pillH * 0.72)}”
+    font-family=”'Noto Sans KR',sans-serif”
+    font-size=”${px(20)}” font-weight=”700” fill=”white” text-anchor=”middle”>${tagText}</text>
   ${bodyTexts}
-  <rect x="${padX}" y="${progBarY}" width="${W - padX * 2}" height="${progressBarH}"
-    fill="#e5e7eb" rx="${progressBarH / 2}"/>
-  <rect x="${padX}" y="${progBarY}" width="${progW}" height="${progressBarH}"
-    fill="${tagColor}" rx="${progressBarH / 2}"/>
+  <rect x=”${px(16)}” y=”${progBarY}” width=”${W - px(32)}” height=”${px(6)}” fill=”rgba(255,255,255,0.15)” rx=”${px(3)}”/>
+  <rect x=”${px(16)}” y=”${progBarY}” width=”${progBarW}” height=”${px(6)}” fill=”${accent}” rx=”${px(3)}”/>
 </svg>`.trim();
 
-      const composites: OverlayOptions[] = [{ input: Buffer.from(svg), blend: 'over' }];
-
-      if (reactionFile) {
-        const stickerSize = px(90);
-        try {
-          const reactionPng = await this.reactionToPng(reactionFile, stickerSize);
-          composites.push({
-            input: reactionPng,
-            left: W - stickerSize - px(12),
-            top: headerEnd + px(12),
-            blend: 'over',
-          });
-        } catch (e) {
-          this.logger.warn(`반응 이모지 합성 실패: ${e}`);
-        }
-      }
-
       await sharp(await sharp(bgPath).toBuffer())
-        .composite(composites)
+        .composite([{ input: Buffer.from(svg), blend: 'over' }])
         .toFile(outputPath);
       return outputPath;
     }
