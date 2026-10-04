@@ -175,14 +175,27 @@ export class ImageService {
     const padX = px(20);
 
     // ── 커뮤니티 카드 헤더 (상단) ──
-    const tagH = px(38); const tagW = px(tagText === '판결썰' ? 100 : 86);
+    const tagH = px(46); const tagW = px(tagText === '판결썰' ? 118 : 102);
     const tagY = px(18);
-    const hTitleLines = this.wrapLine(cleanTitle, 15).slice(0, 2);
-    const hTitleFs = px(44);
-    const hTitleLH = hTitleFs + px(8);
-    const hTitleStartY = tagY + tagH + px(16);
+    // 그리디 워드랩: 글자 수 초과 "전"에 끊어 오버플로 방지
+    const greedyWrap = (t: string, max: number): string[] => {
+      const words = t.split(/\s+/).filter(Boolean);
+      const lines: string[] = [];
+      let cur = '';
+      for (const w of words) {
+        const cand = cur ? `${cur} ${w}` : w;
+        if (cur && cand.replace(/\s/g, '').length > max) { lines.push(cur); cur = w; }
+        else cur = cand;
+      }
+      if (cur) lines.push(cur);
+      return lines;
+    };
+    const hTitleLines = greedyWrap(cleanTitle, 11).slice(0, 3);
+    const hTitleFs = px(78);
+    const hTitleLH = hTitleFs + px(10);
+    const hTitleStartY = tagY + tagH + px(18);
     const hTitleBlockH = hTitleLines.length * hTitleLH;
-    const metaY = hTitleStartY + hTitleBlockH + px(12);
+    const metaY = hTitleStartY + hTitleBlockH + px(16);
     const headerH = metaY + px(16);
 
     const hTitleTexts = hTitleLines.map((line, i) => `
@@ -228,11 +241,12 @@ export class ImageService {
   <rect x="0" y="${subScrimTop}" width="${W}" height="${H - subScrimTop}" fill="url(#botScrim)"/>
   <rect x="0" y="0" width="${W}" height="${px(5)}" fill="${accent}"/>
   <rect x="${padX}" y="${tagY}" width="${tagW}" height="${tagH}" rx="${Math.round(tagH / 2)}" fill="${accent}"/>
-  <text x="${padX + Math.round(tagW / 2)}" y="${tagY + Math.round(tagH * 0.7)}"
-    font-family="'Noto Sans KR',sans-serif" font-size="${px(24)}" font-weight="800" fill="white" text-anchor="middle">${tagText}</text>
+  <text x="${padX + Math.round(tagW / 2)}" y="${tagY + Math.round(tagH * 0.68)}"
+    font-family="'Noto Sans KR',sans-serif" font-size="${px(32)}" font-weight="800" fill="white" text-anchor="middle">${tagText}</text>
   ${hTitleTexts}
   <text x="${padX}" y="${metaY}"
-    font-family="'Noto Sans KR',sans-serif" font-size="${px(22)}" fill="#e5e7eb">${escapeXml(meta.username)} · 조회 ${meta.views} · 댓글 ${meta.comments}</text>
+    font-family="'Noto Sans KR',sans-serif" font-size="${px(30)}" font-weight="600" fill="#eef0f3"
+    stroke="rgba(0,0,0,0.4)" stroke-width="${px(2)}" paint-order="stroke">${escapeXml(meta.username)} · 조회 ${meta.views} · 댓글 ${meta.comments}</text>
   ${bodyTexts}
   ${ctaText ? `<text x="${W / 2}" y="${H - px(44)}" font-family="'Noto Sans KR',sans-serif" font-size="${px(26)}" font-weight="800" fill="${accent}" text-anchor="middle">${ctaText}</text>` : ''}
   <rect x="${px(16)}" y="${progBarY}" width="${W - px(32)}" height="${px(5)}" fill="rgba(255,255,255,0.2)" rx="${px(2)}"/>
