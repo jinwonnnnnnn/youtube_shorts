@@ -15,19 +15,19 @@ AI가 매일 유튜브 쇼츠 영상 **1개** (고품질 전략)를 자동 생�
    중복 방지: 채널 기존 영상 50개 + DB 이력 20개 수집 → pickSubTopic 스코어링 후 상위 15개를 프롬프트에 포함
         ↓
 ③ TTS 음성 합성
-   - ElevenLabs eleven_multilingual_v2 (Creator 플랜 필요)
-     · Funny Stories → Adam voice (밝고 에너지)
-     · 이거누구잘못임? → Josh voice (차분하고 감성적)
-     · 유익한영상 → Arnold voice (명확하고 신뢰감)
-   - 폴백: 웃긴썰·이거누구잘못임? → Google Cloud TTS Wavenet-D / 유익한영상 → edge-tts HyunsuNeural
+   - OpenAI gpt-4o-mini-tts (1순위, 가장 자연스러움) — coral voice, speed 1.2
+     · 환경변수 OPENAI_TTS_VOICE / OPENAI_TTS_SPEED로 조절 가능
+   - 폴백: ElevenLabs → Google Cloud TTS Wavenet-D(웃긴썰·판결썰) / edge-tts HyunsuNeural(유익한영상)
         ↓
-④ 영상 배경 선택
-   - Funny Stories / 이거누구잘못임? (스토리 카테고리) → 흰 배경(#fafafa) 커뮤니티 카드 스타일 (Pexels 불필요)
-   - 유익한영상 → Pexels API 실사 footage 다운로드
+④ AI 웹툰 일러스트 생성 (스토리 카테고리)
+   - Claude Haiku가 스크립트 → 5개 장면 영어 이미지 프롬프트 생성
+   - OpenAI gpt-image-1 (quality=low 기본)로 세로 일러스트 5장 병렬 생성
+   - 공통 스타일 프리픽스로 웹툰/만화 톤 일관성 유지, 429 rate limit 시 재시도
+   - 실패·키 없음 시 → 다크 테마 폴백 / 유익한영상 → Pexels API 실사 footage
         ↓
 ⑤ FFmpeg → 세로 영상(540×960, MP4) 조립
-   - 훅 프레임: 카테고리 컬러 태그(유머🟠/판결썰🟣) + Twemoji 210px 중앙 + 제목 + CTA
-   - 자막 프레임: 슬림 헤더 + 큰 따옴표 장식 + 텍스트 중앙 정렬 + 이모지 45px 우측 상단
+   - 일러스트 full-bleed 배경 + 커뮤니티 카드 헤더(상단 스크림) + 대형 흰 자막(하단 스크림)
+   - 자막 청크를 시간 비례로 5개 장면에 매핑 (장면별 일러스트 전환)
    - 배경음악 자동 믹싱 (Kevin MacLeod CC0, 음성 1.0 : 음악 0.12 볼륨)
         ↓
 ⑥ YouTube Data API v3 → #Shorts 업로드 + 커스텀 썸네일 설정
@@ -47,10 +47,11 @@ AI가 매일 유튜브 쇼츠 영상 **1개** (고품질 전략)를 자동 생�
 | 상태관리 | Zustand + TanStack Query |
 | DB | PostgreSQL (Fly.io managed) |
 | AI 스크립트 | Claude API 2단계: Haiku(기획) → Opus(집필) |
-| 음성합성 | ElevenLabs eleven_multilingual_v2 (우선) / Google Cloud TTS Wavenet-D / edge-tts HyunsuNeural (폴백) |
+| AI 일러스트 | OpenAI gpt-image-1 (웹툰 스타일, 장면별 5장, quality=low) / 실패 시 다크 테마 폴백 |
+| 음성합성 | OpenAI gpt-4o-mini-tts (coral, 우선) / ElevenLabs / Google Cloud TTS Wavenet-D / edge-tts (폴백) |
 | 배경음악 | Kevin MacLeod incompetech.com CC BY 3.0 (로컬 캐시 + FFmpeg amix) |
 | 커뮤니티 크롤링 | DC인사이드(모바일)·보배드림·클리앙 실크롤 / 에펨코리아·루리웹·네이트판 seed pool 폴백 |
-| 영상 배경 | 스토리 카테고리: 흰 배경(#fafafa) 커뮤니티 카드 + Twemoji (Apache 2.0) / 유익한영상: Pexels footage |
+| 영상 배경 | 스토리 카테고리: AI 웹툰 일러스트 full-bleed + 커뮤니티 헤더 / 유익한영상: Pexels footage |
 | 영상조립 | FFmpeg (concat demuxer + libx264 + amix 배경음악 믹싱) |
 | 썸네일 | sharp (SVG → JPEG 자동 생성 후 YouTube API로 설정) |
 | 업로드 | YouTube Data API v3 (googleapis) |
@@ -62,8 +63,8 @@ AI가 매일 유튜브 쇼츠 영상 **1개** (고품질 전략)를 자동 생�
 
 | 시간 (KST) | UTC cron | 카테고리 | 요일 | 음성 |
 |-----------|---------|---------|------|------|
-| 08:00 | `0 23 * * 0,1,2,3,4,6` | Funny Stories (웃긴썰) | 월~금·일 | ElevenLabs Adam (폴백: Google Wavenet-D) |
-| 08:00 | `0 23 * * 5` | 이거누구잘못임? (판결썰) | 토 | ElevenLabs Josh (폴백: Google Wavenet-D) |
+| 08:00 | `0 23 * * 0,1,2,3,4,6` | Funny Stories (웃긴썰) | 월~금·일 | OpenAI coral (폴백: Google Wavenet-D) |
+| 08:00 | `0 23 * * 5` | 이거누구잘못임? (판결썰) | 토 | OpenAI coral (폴백: Google Wavenet-D) |
 
 ### 카테고리별 포맷
 
@@ -73,7 +74,7 @@ AI가 매일 유튜브 쇼츠 영상 **1개** (고품질 전략)를 자동 생�
 - 구조: 내 상황 설명 → 황당한 전개 → 반전 (결말 클리프행어 금지)
 - 제목 7패턴 로테이션: `실화임? ㅋㅋ` / `레전드급` / `인생역전` / `존버` / `공감 100%` / `이거 보셨어요?` / `찐 현실`
 - CTA: "공감되면 좋아요 눌러요~ 💬 같은 거 겪어봤으면 댓글로!"
-- 영상 스타일: 흰 배경 커뮤니티 카드 + 반응 이모지(😂🤣😅💀) + 카드 텍스트
+- 영상 스타일: AI 웹툰 일러스트 배경(장면별 전환) + 커뮤니티 헤더 + 대형 자막
 - 소재: DC인사이드 베스트, 보배드림 유머, 클리앙 모두의공원
 
 **이거누구잘못임?**
@@ -82,7 +83,7 @@ AI가 매일 유튜브 쇼츠 영상 **1개** (고품질 전략)를 자동 생�
 - 구조: 1인칭으로 상황 설명 → 두 입장 공정하게 제시 → 판결 요청
 - 제목 공식: 30자 이내, `[갈등 상황] 이거누구잘못임? ⚖️`
 - CTA: "내 편이면 👍, 상대 편이면 💬 달아줘"
-- 영상 스타일: 흰 배경 커뮤니티 카드 + 반응 이모지(🤔😳🙄😤) + 카드 텍스트
+- 영상 스타일: AI 웹툰 일러스트 배경(장면별 전환) + 커뮤니티 헤더 + 대형 자막
 - 소재: DC인사이드 연애(lovelove), seed pool (데이트 비용, 연락 패턴, 이성친구 갈등 등)
 
 > **제목 규칙 (공통)**: 30자 이내, 제목에 `#Shorts` 미포함 (설명에만 삽입), "결말 충격" 표현 금지
@@ -126,12 +127,13 @@ AI가 매일 유튜브 쇼츠 영상 **1개** (고품질 전략)를 자동 생�
 youtube-short/
 ├── backend/
 │   ├── src/
-│   │   ├── content/        # Claude AI 스크립트 생성 + 카테고리 정의
+│   │   ├── content/        # Claude AI 스크립트 생성 + 장면 프롬프트 + 카테고리 정의
 │   │   ├── community/      # 커뮤니티 크롤링 + 시드풀 (컨텐츠 발굴팀)
+│   │   ├── illustration/   # OpenAI gpt-image-1 AI 웹툰 일러스트 생성
 │   │   ├── music/          # 배경음악 관리 (Kevin MacLeod CC0 다운로드·캐시·믹싱)
-│   │   ├── tts/            # ElevenLabs / Google Wavenet-D / edge-tts 음성 합성
+│   │   ├── tts/            # OpenAI gpt-4o-mini-tts / ElevenLabs / Google / edge-tts 음성 합성
 │   │   ├── footage/        # Pexels API 실사 영상 다운로드 + 프레임 추출
-│   │   ├── video/          # FFmpeg 영상 조립 + 배경음악 믹싱 + 자막 프레임 생성
+│   │   ├── video/          # FFmpeg 영상 조립 + 일러스트 합성 + 배경음악 믹싱 + 자막 프레임
 │   │   ├── thumbnail/      # sharp 기반 커스텀 썸네일 생성
 │   │   ├── youtube/        # YouTube Data API 업로드 + OAuth + 채널 조회
 │   │   ├── uploads/        # 업로드 이력 CRUD
@@ -157,10 +159,17 @@ youtube-short/
 # DB
 DATABASE_URL=postgresql://...
 
-# AI
+# AI — Claude (스크립트 생성)
 ANTHROPIC_API_KEY=sk-ant-...
 
-# TTS — ElevenLabs (Creator 플랜 이상 필요, 없으면 Google TTS로 자동 폴백)
+# OpenAI — AI 웹툰 일러스트(gpt-image-1) + 음성(gpt-4o-mini-tts)
+OPENAI_API_KEY=sk-proj-...
+OPENAI_IMAGE_QUALITY=low      # 일러스트 품질 low/medium/high (기본 low, 비용↓)
+OPENAI_IMAGE_MODEL=gpt-image-1 # (선택) 이미지 모델 지정
+OPENAI_TTS_VOICE=coral        # (선택) 음성 지정 (기본 coral)
+OPENAI_TTS_SPEED=1.2          # (선택) 음성 속도 (기본 1.2)
+
+# TTS 폴백 — ElevenLabs (Creator 플랜 + text_to_speech 권한 필요)
 ELEVENLABS_API_KEY=sk_...
 
 # YouTube OAuth
@@ -169,7 +178,7 @@ YOUTUBE_CLIENT_SECRET=...
 YOUTUBE_REDIRECT_URI=https://youtube-shorts-jw.fly.dev/youtube/callback
 YOUTUBE_REFRESH_TOKEN=...   # /youtube/auth 인증 후 발급
 
-# Google Cloud TTS (웃긴썰·이거누구잘못임? 폴백용)
+# Google Cloud TTS (TTS 최종 폴백용)
 GOOGLE_CREDENTIALS_B64=...  # base64 인코딩된 서비스 계정 JSON
 
 # Pexels (영상 배경)
@@ -407,16 +416,18 @@ media-engineer가 music.service.ts, video.service.ts 수정 → 완료 보고
   │     community/community.service.ts (커뮤니티 크롤링)
   │     trends/trends.service.ts (Google Trends)
   │     Claude 2단계: claude-haiku-4-5 기획 → claude-opus-4-8 집필
-  │     → 제목 / 스크립트 / 태그 / 설명 / Pexels 쿼리
+  │     + 장면 프롬프트 생성 (Haiku, 일러스트 5장용)
+  │     → 제목 / 스크립트 / 태그 / 설명 / 장면 프롬프트
   │  ╚═══════════════════════════════════════╝
   │
   │  ╔═══════════════════════════════════════╗
   │  ║    media-engineer 관할 (영상·음성)      ║
   ├─→ [Agent 2: 영상제작자]
-  │   ├── tts/tts.service.ts                  (TTS 음성 합성)
+  │   ├── tts/tts.service.ts                  (OpenAI TTS 음성 합성)
+  │   ├── illustration/illustration.service.ts (gpt-image-1 웹툰 일러스트)
   │   ├── music/music.service.ts              (배경음악 선택·캐시)
   │   ├── footage/footage.service.ts          (Pexels footage 다운로드)
-  │   ├── video/image.service.ts              (자막 프레임 PNG 생성)
+  │   ├── video/image.service.ts              (일러스트+헤더+자막 프레임 합성)
   │   └── video/video.service.ts              (FFmpeg MP4 조립)
   │     → uploadId.mp4
   │  ╚═══════════════════════════════════════╝
@@ -470,35 +481,39 @@ media-engineer가 music.service.ts, video.service.ts 수정 → 완료 보고
   - `TrendsService`가 Google 한국 트렌딩 키워드를 수집
   - `ContentService`가 카테고리별 전용 프롬프트로 Claude에게 콘텐츠 생성 요청
   - 테마별 주제 로테이션으로 중복 방지 (키워드 겹침 점수 최소 주제 우선 선택)
-- **출력:** `{ title, description, script, category, tags, pexelsQuery }`
+  - 스토리 카테고리는 스크립트 → 5개 장면 영어 이미지 프롬프트도 함께 생성 (`generateScenePrompts`, Haiku)
+- **출력:** `{ title, description, script, category, tags, pexelsQuery }` + `scenePrompts[]`
 - **모델:** Step 1 `claude-haiku-4-5-20251001` (컨셉 기획, max_tokens 800) → Step 2 `claude-opus-4-8` (완성 집필, max_tokens 1600)
 
 #### Agent 2 — 영상제작자 `[담당: media-engineer]`
-**파일:** `backend/src/tts/`, `music/`, `footage/`, `video/`
+**파일:** `backend/src/tts/`, `illustration/`, `music/`, `footage/`, `video/`
 
-음성·배경음악·영상을 조립해 최종 MP4를 만드는 에이전트.
+음성·일러스트·배경음악·영상을 조립해 최종 MP4를 만드는 에이전트.
 
 **2-1. TtsService — 음성 합성**
-- ElevenLabs `eleven_multilingual_v2` 우선 시도 (Creator 플랜 필요)
-  - Funny Stories → Adam voice / 이거누구잘못임? → Josh / 유익한영상 → Arnold
-- 실패 시 Google Cloud TTS `ko-KR-Wavenet-D` (남성, pitch -2.0, rate 1.05) 폴백
-- 유익한영상은 `edge-tts ko-KR-HyunsuNeural` 폴백
+- OpenAI `gpt-4o-mini-tts` 우선 (가장 자연스러움) — voice `coral`, speed 1.2, 한국어 말투 instructions
+  - `OPENAI_TTS_VOICE` / `OPENAI_TTS_SPEED` 환경변수로 조절
+- 폴백: ElevenLabs → Google Cloud TTS `ko-KR-Wavenet-D` → edge-tts `ko-KR-HyunsuNeural`
 - 출력: `uploadId.mp3` + `uploadId.vtt` (자막 타이밍)
 
-**2-2. MusicService — 배경음악**
+**2-2. IllustrationService — AI 웹툰 일러스트**
+- OpenAI `gpt-image-1` (quality=low 기본)로 장면별 세로 일러스트(1024x1536) 5장 병렬 생성
+- 공통 스타일 프리픽스로 웹툰/만화 톤 일관성 유지
+- 429 rate limit(tier-1 분당 5장) 시 대기 후 재시도(최대 3회)
+- 키 없음·생성 실패 시 → 다크 테마로 graceful 폴백
+
+**2-3. MusicService — 배경음악**
 - 카테고리별 Kevin MacLeod CC0 트랙 무작위 선택
 - 로컬 캐시 (`generated/audio/music_cache/`) — 반복 다운로드 없음
 - 다운로드 실패 시 배경음악 없이 영상 계속 진행
 
-**2-3. FootageService + VideoService — 영상 조립**
-- 스토리 카테고리(Funny Stories / 이거누구잘못임?): Pexels 스킵, 흰 배경(#fafafa) 커뮤니티 카드 스타일
-- 유익한영상: Pexels API로 `pexelsQuery` 기반 실사 footage 다운로드
-- `ImageService`가 자막 프레임 PNG 생성:
-  - 훅 프레임: 카테고리 컬러 pill 태그 + Twemoji 210px 중앙 + 제목/메타 상단 + CTA
-  - 자막 프레임: 슬림 헤더(태그+제목+메타) + 큰 따옴표 장식 + 본문 텍스트 중앙 + 이모지 45px 우상단
-  - 반응 이모지: `src/video/reactions/` — Twemoji Apache 2.0, nest-cli assets로 dist에 복사
-- FFmpeg concat demuxer로 PNG 시퀀스 → MP4 조립
-- FFmpeg `amix` 필터로 음성(1.0) + 배경음악(0.12) 믹싱
+**2-4. FootageService + VideoService — 영상 조립**
+- 스토리 카테고리: AI 일러스트 배경 (실패 시 다크 테마) / 유익한영상: Pexels `pexelsQuery` footage
+- `ImageService.generateIllustratedFrame`: 일러스트 full-bleed 배경 + 커뮤니티 헤더(상단 스크림) + 대형 흰 자막(하단 스크림)
+  - 자막 청크를 시간 비례로 5개 장면에 매핑 → 장면별 일러스트 전환
+  - 제목·자막 이모지는 `stripEmoji`로 제거 (서버 컬러 이모지 폰트 없음 → tofu 방지)
+- 썸네일(`ThumbnailService`)은 Twemoji SVG를 PNG로 합성 (텍스트 이모지 깨짐 방지)
+- FFmpeg concat demuxer로 PNG 시퀀스 → MP4 조립, `amix`로 음성(1.0)+음악(0.12) 믹싱
 
 #### Agent 3 — 수익화연구자 `[담당: platform-engineer]`
 **파일:** `backend/src/youtube/youtube.service.ts`, `thumbnail/thumbnail.service.ts`
@@ -586,11 +601,18 @@ SchedulerService.runPipeline()
 | 2026-10-01 | 크롤러 전면 교체: gzip 디코딩 추가, DC인사이드 모바일 + 클리앙 패턴 실적용 → 웃긴썰 32개/판결 8개 실크롤 |
 | 2026-10-01 | 비주얼 개편: 다크 배경 → 흰 배경(#fafafa) 커뮤니티 카드, Twemoji 210px 중앙, 카테고리 컬러 태그, 따옴표 장식 |
 | 2026-10-02 | frontend/package.json `packageManager: pnpm@10.28.0` 추가 — Vercel npm 오감지·vite not found 오류 수정 |
+| 2026-10-02 | 비주얼 2차 개편: 흰 배경 → 다크 테마 + 초대형 자막, 이모지 tofu 박스 수정(썸네일 Twemoji 합성) |
+| 2026-10-02 | **AI 웹툰 일러스트 생성 추가** (OpenAI gpt-image-1) — 장면별 5장 + 커뮤니티 헤더 + 대형 자막 (레퍼런스 썰 채널 스타일) |
+| 2026-10-02 | 음성 교체: ElevenLabs(권한오류) → OpenAI gpt-4o-mini-tts(coral, speed 1.2)로 자연스러움 개선 |
+| 2026-10-02 | 헤더 제목·태그·메타 1.8배 확대 + 그리디 워드랩 오버플로 방지 |
+| 2026-10-02 | 일러스트 비용 최적화: quality=low (영상당 ~$0.10), 장면 5장 + 429 rate limit 재시도 |
 
 ## 주의사항
 
 - YouTube Data API 쿼터: 업로드 1회당 약 1,600 유닛 (기본 10,000/일 → 최대 6회/일)
-- ElevenLabs는 Creator 플랜($22/월) 이상에서 API TTS 사용 가능. 미설정 시 Google TTS / edge-tts로 자동 폴백
+- **OpenAI 비용**: 일러스트 gpt-image-1 low 5장 ~$0.08 + TTS ~$0.02 ≈ 영상당 ~$0.10 (하루 1개 → 월 ~$3). `OPENAI_IMAGE_QUALITY`로 조절
+- OpenAI 키 없거나 실패 시 → 일러스트는 다크 테마, 음성은 Google/edge-tts로 자동 폴백
+- ElevenLabs는 Creator 플랜 + `text_to_speech` 권한 필요 (현재는 OpenAI TTS가 1순위)
 - `.env`, `credentials/` 폴더는 절대 커밋하지 마세요
 - Pexels 영상 배경은 상업적 이용 가능 라이선스입니다
 - Kevin MacLeod 트랙 사용 시 영상 설명에 `Music by Kevin MacLeod (incompetech.com)` 표기 필수 (CC BY 3.0)
