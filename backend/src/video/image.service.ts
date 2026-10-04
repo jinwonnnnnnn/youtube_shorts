@@ -340,22 +340,22 @@ export class ImageService {
       const progBarW = Math.max(px(12), Math.round((W - px(32)) * Math.min(progress, 1)));
 
       const bodyTexts = bodyLines.map((line, i) => `
-  <text x=”${W / 2}” y=”${bodyTopY + i * bodyLH + Math.round(bodyFs * 0.88)}”
-    font-family=”'Noto Sans KR','Apple SD Gothic Neo',sans-serif”
-    font-size=”${bodyFs}” font-weight=”900” fill=”white” text-anchor=”middle”
-    stroke=”black” stroke-width=”${px(10)}” paint-order=”stroke”
-    letter-spacing=”-1”>${escapeXml(line)}</text>`).join('');
+  <text x="${W / 2}" y="${bodyTopY + i * bodyLH + Math.round(bodyFs * 0.88)}"
+    font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif"
+    font-size="${bodyFs}" font-weight="900" fill="white" text-anchor="middle"
+    stroke="black" stroke-width="${px(10)}" paint-order="stroke"
+    letter-spacing="-1">${escapeXml(line)}</text>`).join('');
 
       const svg = `
-<svg width=”${W}” height=”${H}” xmlns=”http://www.w3.org/2000/svg”>
-  <rect x=”0” y=”0” width=”${W}” height=”${px(4)}” fill=”${accent}”/>
-  <rect x=”${pillX}” y=”${pillY}” width=”${pillW}” height=”${pillH}” rx=”${Math.round(pillH / 2)}” fill=”${accent}”/>
-  <text x=”${pillX + Math.round(pillW / 2)}” y=”${pillY + Math.round(pillH * 0.72)}”
-    font-family=”'Noto Sans KR',sans-serif”
-    font-size=”${px(20)}” font-weight=”700” fill=”white” text-anchor=”middle”>${tagText}</text>
+<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="${W}" height="${px(4)}" fill="${accent}"/>
+  <rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="${Math.round(pillH / 2)}" fill="${accent}"/>
+  <text x="${pillX + Math.round(pillW / 2)}" y="${pillY + Math.round(pillH * 0.72)}"
+    font-family="'Noto Sans KR',sans-serif"
+    font-size="${px(20)}" font-weight="700" fill="white" text-anchor="middle">${tagText}</text>
   ${bodyTexts}
-  <rect x=”${px(16)}” y=”${progBarY}” width=”${W - px(32)}” height=”${px(6)}” fill=”rgba(255,255,255,0.15)” rx=”${px(3)}”/>
-  <rect x=”${px(16)}” y=”${progBarY}” width=”${progBarW}” height=”${px(6)}” fill=”${accent}” rx=”${px(3)}”/>
+  <rect x="${px(16)}" y="${progBarY}" width="${W - px(32)}" height="${px(6)}" fill="rgba(255,255,255,0.15)" rx="${px(3)}"/>
+  <rect x="${px(16)}" y="${progBarY}" width="${progBarW}" height="${px(6)}" fill="${accent}" rx="${px(3)}"/>
 </svg>`.trim();
 
       await sharp(await sharp(bgPath).toBuffer())
