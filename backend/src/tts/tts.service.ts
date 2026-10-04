@@ -14,22 +14,48 @@ const ELEVENLABS_VOICES: Record<string, string> = {
 };
 const ELEVENLABS_MODEL = 'eleven_multilingual_v2';
 
+// OpenAI TTS 카테고리별 음성 (gpt-4o-mini-tts) — 환경변수 OPENAI_TTS_VOICE로 전체 덮어쓰기 가능
+const OPENAI_VOICES: Record<string, string> = {
+  'Funny Stories': 'onyx',    // 깊고 생동감 있는 남성
+  '이거누구잘못임?': 'ash',   // 차분한 남성
+  '유익한영상': 'onyx',       // 명확한 남성
+};
+// 카테고리별 말투 지시 (자연스러움 핵심)
+const OPENAI_INSTRUCTIONS: Record<string, string> = {
+  'Funny Stories': 'Speak in a natural, casual Korean young man tone, lively and friendly like telling a funny story to a close friend. Natural pacing with emotion.',
+  '이거누구잘못임?': 'Speak in a natural Korean young man tone, slightly emotional and contemplative, like sharing a relationship dilemma and asking for judgment.',
+  '유익한영상': 'Speak in a clear, friendly, trustworthy Korean tone, like explaining a useful life tip in an engaging way.',
+};
+
 @Injectable()
 export class TtsService {
   private readonly logger = new Logger(TtsService.name);
   private readonly outputDir: string;
   private readonly googleTts: TextToSpeechClient;
   private readonly elevenLabsKey: string | null;
+  private readonly openaiKey: string | null;
+  private readonly openaiVoiceOverride: string | null;
 
   constructor(private readonly config: ConfigService) {
     this.outputDir = config.get('AUDIO_OUTPUT_DIR', './generated/audio');
     fs.mkdirSync(this.outputDir, { recursive: true });
     this.googleTts = new TextToSpeechClient();
     this.elevenLabsKey = config.get('ELEVENLABS_API_KEY') ?? null;
+    this.openaiKey = config.get('OPENAI_API_KEY') ?? null;
+    this.openaiVoiceOverride = config.get('OPENAI_TTS_VOICE') ?? null;
   }
 
   async synthesize(text: string, uploadId: string, category?: string): Promise<{ audioPath: string; vttPath: string }> {
     this.logger.log(`TTS 합성 시작 (${text.length}자) [${category}]`);
+
+    // 1순위: OpenAI TTS (gpt-4o-mini-tts) — 가장 자연스러움
+    if (this.openaiKey) {
+      try {
+        return await this.synthesizeWithOpenAI(text, uploadId, category ?? '');
+      } catch (err) {
+        this.logger.warn(`OpenAI TTS 실패, 다음 폴백: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
 
     if (this.elevenLabsKey) {
       try {
@@ -43,6 +69,58 @@ export class TtsService {
       return this.synthesizeWithGoogle(text, uploadId);
     }
     return this.synthesizeWithEdge(text, uploadId);
+  }
+
+  private async synthesizeWithOpenAI(text: string, uploadId: string, category: string): Promise<{ audioPath: string; vttPath: string }> {
+    const audioPath = path.join(this.outputDir, `${uploadId}.mp3`);
+    const vttPath = path.join(this.outputDir, `${uploadId}.vtt`);
+    const voice = this.openaiVoiceOverride ?? OPENAI_VOICES[category] ?? 'onyx';
+    const instructions = OPENAI_INSTRUCTIONS[category] ?? OPENAI_INSTRUCTIONS['Funny Stories'];
+
+    const body = JSON.stringify({
+      model: 'gpt-4o-mini-tts',
+      voice,
+      input: text,
+      instructions,
+      response_format: 'mp3',
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      const req = https.request(
+        {
+          hostname: 'api.openai.com',
+          path: '/v1/audio/speech',
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${this.openaiKey}`,
+            'Content-Length': Buffer.byteLength(body),
+          },
+          timeout: 90_000,
+        },
+        (res) => {
+          if (res.statusCode !== 200) {
+            const chunks: Buffer[] = [];
+            res.on('data', (d: Buffer) => chunks.push(d));
+            res.on('end', () => reject(new Error(`OpenAI TTS ${res.statusCode}: ${Buffer.concat(chunks).toString().slice(0, 200)}`)));
+            return;
+          }
+          const file = fs.createWriteStream(audioPath);
+          res.pipe(file);
+          file.on('finish', () => file.close(() => resolve()));
+          file.on('error', reject);
+        },
+      );
+      req.on('timeout', () => { req.destroy(); reject(new Error('OpenAI TTS 타임아웃(90s)')); });
+      req.on('error', reject);
+      req.write(body);
+      req.end();
+    });
+
+    const duration = await this.getAudioDuration(audioPath);
+    this.generateVtt(text, duration, vttPath);
+    this.logger.log(`TTS 완료 (OpenAI gpt-4o-mini-tts, ${voice}): ${audioPath}`);
+    return { audioPath, vttPath };
   }
 
   private async synthesizeWithElevenLabs(text: string, uploadId: string, category: string): Promise<{ audioPath: string; vttPath: string }> {

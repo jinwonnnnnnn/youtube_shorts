@@ -138,7 +138,7 @@ export class SchedulerService {
 
       // ── 영상제작자 에이전트 ──
       this.agentEvents.emit('production', 'working', '음성 합성 시작...', { category: generated.category });
-      const ttsLabel = generated.category === 'Funny Stories' || generated.category === '이거누구잘못임?' ? 'Google Wavenet-D' : 'Edge TTS';
+      const ttsLabel = 'OpenAI TTS';
       this.logger.log(`[2/4] ${ttsLabel} - 음성 합성 중...`);
       const { audioPath, vttPath } = await this.tts.synthesize(generated.script, upload.id, generated.category);
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.AUDIO_GENERATED, { audioPath });
