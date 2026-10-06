@@ -174,9 +174,14 @@ export class ImageService {
     const meta = this.communityMeta(cleanTitle, category);
     const padX = px(20);
 
+    // ── YouTube Shorts UI 안전영역 ──
+    // 상단: 상태바+검색 아이콘 / 하단: 설명·채널·탭바 / 우측: 좋아요·댓글·공유 버튼
+    const TOP_SAFE = px(132);    // 헤더를 이만큼 내려 상단 UI 회피
+    const BOTTOM_SAFE = px(330); // 자막 블록이 이 위에서 끝나도록 (하단 UI 회피)
+
     // ── 커뮤니티 카드 헤더 (상단) ──
     const tagH = px(46); const tagW = px(tagText === '판결썰' ? 118 : 102);
-    const tagY = px(18);
+    const tagY = TOP_SAFE;
     // 그리디 워드랩: 글자 수 초과 "전"에 끊어 오버플로 방지
     const greedyWrap = (t: string, max: number): string[] => {
       const words = t.split(/\s+/).filter(Boolean);
@@ -204,14 +209,16 @@ export class ImageService {
     font-size="${hTitleFs}" font-weight="900" fill="white" letter-spacing="-0.5"
     stroke="rgba(0,0,0,0.5)" stroke-width="${px(3)}" paint-order="stroke">${escapeXml(line)}</text>`).join('');
 
-    // ── 자막/제목 본문 (하단, 스크림 위) ──
+    // ── 자막/제목 본문 (하단 안전영역 위) ──
+    // 우측 액션버튼 회피 위해 글자 수 줄여 폭 축소 (중앙 정렬 시 좌우 여유)
     const bodyText = isHook ? cleanTitle : stripEmoji(text);
-    const bodyLines = this.wrapLine(bodyText, isHook ? 12 : 11).slice(0, isHook ? 3 : 2);
+    const bodyLines = this.wrapLine(bodyText, isHook ? 10 : 9).slice(0, isHook ? 3 : 2);
     const bodyFs = isHook ? px(72) : px(80);
     const bodyLH = bodyFs + px(16);
     const bodyBlockH = bodyLines.length * bodyLH;
-    const subScrimTop = H - bodyBlockH - px(130);
-    const bodyTopY = H - bodyBlockH - px(80);
+    const bodyBottomY = H - BOTTOM_SAFE;       // 자막 블록이 끝나는 Y (안전영역 경계)
+    const bodyTopY = bodyBottomY - bodyBlockH;
+    const subScrimTop = bodyTopY - px(50);
 
     const bodyTexts = bodyLines.map((line, i) => `
   <text x="${W / 2}" y="${bodyTopY + i * bodyLH + Math.round(bodyFs * 0.85)}"
@@ -220,9 +227,10 @@ export class ImageService {
     stroke="black" stroke-width="${px(9)}" paint-order="stroke"
     letter-spacing="-1">${escapeXml(line)}</text>`).join('');
 
-    const progBarY = H - px(22);
-    const progBarW = Math.max(px(12), Math.round((W - px(32)) * Math.min(progress, 1)));
+    // CTA(훅 전용)는 자막 블록 "위"에 배치 — 하단은 YouTube UI가 가림, 진행바는 YouTube 자체 것과 중복이라 제거
     const ctaText = isHook ? (isJudge ? '판결 들어갑니다 👇' : '끝까지 봐야 됨 👇') : '';
+    const ctaY = bodyTopY - px(24);
+    const scrimTop = isHook ? ctaY - px(44) : subScrimTop;
 
     const svg = `
 <svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
@@ -233,12 +241,13 @@ export class ImageService {
     </linearGradient>
     <linearGradient id="botScrim" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="black" stop-opacity="0"/>
-      <stop offset="60%" stop-color="black" stop-opacity="0.78"/>
-      <stop offset="100%" stop-color="black" stop-opacity="0.92"/>
+      <stop offset="28%" stop-color="black" stop-opacity="0.72"/>
+      <stop offset="82%" stop-color="black" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="black" stop-opacity="0.2"/>
     </linearGradient>
   </defs>
   <rect x="0" y="0" width="${W}" height="${headerH + px(30)}" fill="url(#topScrim)"/>
-  <rect x="0" y="${subScrimTop}" width="${W}" height="${H - subScrimTop}" fill="url(#botScrim)"/>
+  <rect x="0" y="${scrimTop}" width="${W}" height="${bodyBottomY + px(30) - scrimTop}" fill="url(#botScrim)"/>
   <rect x="0" y="0" width="${W}" height="${px(5)}" fill="${accent}"/>
   <rect x="${padX}" y="${tagY}" width="${tagW}" height="${tagH}" rx="${Math.round(tagH / 2)}" fill="${accent}"/>
   <text x="${padX + Math.round(tagW / 2)}" y="${tagY + Math.round(tagH * 0.68)}"
@@ -248,9 +257,7 @@ export class ImageService {
     font-family="'Noto Sans KR',sans-serif" font-size="${px(30)}" font-weight="600" fill="#eef0f3"
     stroke="rgba(0,0,0,0.4)" stroke-width="${px(2)}" paint-order="stroke">${escapeXml(meta.username)} · 조회 ${meta.views} · 댓글 ${meta.comments}</text>
   ${bodyTexts}
-  ${ctaText ? `<text x="${W / 2}" y="${H - px(44)}" font-family="'Noto Sans KR',sans-serif" font-size="${px(26)}" font-weight="800" fill="${accent}" text-anchor="middle">${ctaText}</text>` : ''}
-  <rect x="${px(16)}" y="${progBarY}" width="${W - px(32)}" height="${px(5)}" fill="rgba(255,255,255,0.2)" rx="${px(2)}"/>
-  <rect x="${px(16)}" y="${progBarY}" width="${progBarW}" height="${px(5)}" fill="${accent}" rx="${px(2)}"/>
+  ${ctaText ? `<text x="${W / 2}" y="${ctaY}" font-family="'Noto Sans KR',sans-serif" font-size="${px(26)}" font-weight="800" fill="${accent}" text-anchor="middle">${ctaText}</text>` : ''}
 </svg>`.trim();
 
     // 일러스트를 540×960 cover로 리사이즈 후 오버레이 합성
