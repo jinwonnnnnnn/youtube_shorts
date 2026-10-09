@@ -172,11 +172,12 @@ export class ImageService {
     const tagText = storyDark.tag;
     const cleanTitle = stripEmoji(videoTitle.replace(/#\S+/g, ''));
     const meta = this.communityMeta(cleanTitle, category);
-    const padX = px(20);
+    // 좌우 여백 — YouTube Shorts가 영상을 확대 재생하므로 title-safe ~7% 확보 (edge crop 방지)
+    const padX = px(76);
 
     // ── YouTube Shorts UI 안전영역 ──
     // 상단: 상태바+검색 아이콘 / 하단: 설명·채널·탭바 / 우측: 좋아요·댓글·공유 버튼
-    const TOP_SAFE = px(132);    // 헤더를 이만큼 내려 상단 UI 회피
+    const TOP_SAFE = px(160);    // 헤더를 이만큼 내려 상단 UI 회피
     const BOTTOM_SAFE = px(330); // 자막 블록이 이 위에서 끝나도록 (하단 UI 회피)
 
     // ── 커뮤니티 카드 헤더 (상단) ──
@@ -195,8 +196,8 @@ export class ImageService {
       if (cur) lines.push(cur);
       return lines;
     };
-    const hTitleLines = greedyWrap(cleanTitle, 11).slice(0, 3);
-    const hTitleFs = px(78);
+    const hTitleLines = greedyWrap(cleanTitle, 9).slice(0, 3);
+    const hTitleFs = px(74);
     const hTitleLH = hTitleFs + px(10);
     const hTitleStartY = tagY + tagH + px(18);
     const hTitleBlockH = hTitleLines.length * hTitleLH;
@@ -212,8 +213,8 @@ export class ImageService {
     // ── 자막/제목 본문 (하단 안전영역 위) ──
     // 우측 액션버튼 회피 위해 글자 수 줄여 폭 축소 (중앙 정렬 시 좌우 여유)
     const bodyText = isHook ? cleanTitle : stripEmoji(text);
-    const bodyLines = this.wrapLine(bodyText, isHook ? 10 : 9).slice(0, isHook ? 3 : 2);
-    const bodyFs = isHook ? px(72) : px(80);
+    const bodyLines = this.wrapLine(bodyText, isHook ? 9 : 9).slice(0, isHook ? 3 : 2);
+    const bodyFs = isHook ? px(70) : px(78);
     const bodyLH = bodyFs + px(16);
     const bodyBlockH = bodyLines.length * bodyLH;
     const bodyBottomY = H - BOTTOM_SAFE;       // 자막 블록이 끝나는 Y (안전영역 경계)
@@ -241,9 +242,9 @@ export class ImageService {
     </linearGradient>
     <linearGradient id="botScrim" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="black" stop-opacity="0"/>
-      <stop offset="28%" stop-color="black" stop-opacity="0.72"/>
-      <stop offset="82%" stop-color="black" stop-opacity="0.72"/>
-      <stop offset="100%" stop-color="black" stop-opacity="0.2"/>
+      <stop offset="30%" stop-color="black" stop-opacity="0.42"/>
+      <stop offset="82%" stop-color="black" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="black" stop-opacity="0.1"/>
     </linearGradient>
   </defs>
   <rect x="0" y="0" width="${W}" height="${headerH + px(30)}" fill="url(#topScrim)"/>
