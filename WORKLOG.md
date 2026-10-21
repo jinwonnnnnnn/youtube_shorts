@@ -5,6 +5,32 @@
 
 ---
 
+## 2026-10-18 — 성장 전략 전환 + 분석 피드백 루프 버그 수정
+
+### 배경 (데이터 분석)
+- `/analytics`(Agent 4) 실측: 전체 91개 평균 48뷰, **17시 업로드가 평균 860뷰로 최고**
+- 카테고리별: Funny Stories만 평균 90뷰, **이거누구잘못임?·유익한영상은 평균 0뷰**
+- 조회수 100 미만 영상 26개 삭제(수동)
+
+### 1. 업로드 시간 변경 (08시 → 17시)
+- **문제**: 08:00 KST 업로드가 데이터상 저성과 시간대
+- **해결**: cron `0 23 * * ...` → `0 8 * * *` (매일 17:00 KST = 08:00 UTC)
+
+### 2. Funny Stories 집중
+- **문제**: 이거누구잘못임?·유익한영상 평균 0뷰인데 주 1회씩 자동 생성 중
+- **해결**: 자동 스케줄을 매일 Funny Stories 1개로 단일화. 타 카테고리는 코드 유지(수동 트리거 가능)
+- getStatus() dailyUploads 5→1, CATEGORIES import 제거
+
+### 4. 분석 에이전트 빈 값 버그 (성장 피드백 루프 단절)
+- **문제**: `/analytics`의 titlePatterns·recommendedTopics·contentRecommendations·promptHints가 전부 빈 값 → 분석 결과가 ContentService에 피드백 안 됨
+- **원인**: Claude `max_tokens: 1500`이 긴 한국어 JSON을 잘라 닫는 `}` 누락 → `/\{[\s\S]*\}/` 매칭 실패 → `json={}`, 게다가 에러 로깅 없어 조용히 넘어감
+- **해결**: max_tokens 1500→4000, try/catch로 파싱 실패 시 stop_reason+응답 앞부분 로깅, 제어문자 제거
+
+### README/WORKLOG 동기화
+- 업로드 스케줄·파이프라인·Agent 4 설명·변경이력 최신화
+
+---
+
 ## 2026-10-02 — 음성 자연스럽게(OpenAI TTS) + 헤더 확대 + rate limit 대응
 
 ### 음성 (TTS)

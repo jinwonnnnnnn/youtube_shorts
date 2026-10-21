@@ -217,13 +217,24 @@ JSON으로만 응답하세요:
 
     const message = await this.client.messages.create({
       model: 'claude-sonnet-4-6',
-      max_tokens: 1500,
+      max_tokens: 4000,  // 1500은 긴 한국어 JSON이 잘려 파싱 실패 → 빈 값 버그. 넉넉히 확보
       messages: [{ role: 'user', content: prompt }],
     });
 
+    // Claude JSON 파싱 — 실패 시 조용히 빈 값으로 넘어가지 않고 로깅 (성장 피드백 루프 보호)
     const text = message.content[0].type === 'text' ? message.content[0].text : '';
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    const json = jsonMatch ? JSON.parse(jsonMatch[0]) : {};
+    let json: Partial<ChannelInsight> = {};
+    try {
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) throw new Error('응답에 JSON 객체 없음');
+      // 제어문자 제거 후 파싱
+      const cleaned = jsonMatch[0].replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+      json = JSON.parse(cleaned);
+    } catch (e) {
+      this.logger.warn(
+        `[분석] Claude JSON 파싱 실패 (stop_reason=${message.stop_reason}): ${e instanceof Error ? e.message : e} — 응답 앞부분: ${text.slice(0, 150)}`,
+      );
+    }
 
     const insight: ChannelInsight = {
       topCategories: categoryAvg,

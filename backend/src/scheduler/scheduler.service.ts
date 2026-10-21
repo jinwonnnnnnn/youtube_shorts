@@ -3,7 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { ConfigService } from '@nestjs/config';
 import * as https from 'https';
 import * as http from 'http';
-import { ContentService, CATEGORIES } from '../content/content.service';
+import { ContentService } from '../content/content.service';
 import { TtsService } from '../tts/tts.service';
 import { VideoService } from '../video/video.service';
 import { YoutubeService } from '../youtube/youtube.service';
@@ -67,14 +67,12 @@ export class SchedulerService {
     private readonly music: MusicService,
   ) {}
 
-  // ─── 하루 1개 고품질 업로드 (KST 08:00 = UTC 23:00 전날) ───
-  // Funny Stories 6일 + 이거누구잘못임? 1일 (토)
+  // ─── 하루 1개 고품질 업로드 — 매일 17:00 KST (= 08:00 UTC) ───
+  // 데이터 분석 결과: 17시가 평균 조회수 최고 시간대 + Funny Stories가 유일한 성과 카테고리
+  // → 매일 Funny Stories 1개로 집중 (이거누구잘못임?·유익한영상은 성과 0 → 자동 스케줄 제외, 수동 트리거는 가능)
 
-  @Cron('0 23 * * 0,1,2,3,4,6', { timeZone: 'UTC' })  // 월~금·일 08:00 KST — Funny Stories
+  @Cron('0 8 * * *', { timeZone: 'UTC' })  // 매일 17:00 KST — Funny Stories
   async uploadFunnyStories() { await this.runPipeline('Funny Stories'); }
-
-  @Cron('0 23 * * 5', { timeZone: 'UTC' })             // 토 08:00 KST — 이거누구잘못임?
-  async uploadJudgment() { await this.runPipeline('이거누구잘못임?'); }
 
   // ─── 파이프라인 실행 ──────────────────────────────────────────────────
 
@@ -378,17 +376,14 @@ export class SchedulerService {
   }
 
   getStatus() {
-    const todayCategory = this.content.getTodayCategory();
     return {
       isRunning: this.running.size > 0,
       runningCategories: [...this.running],
-      todayCategory: todayCategory.name,
-      dailyUploads: 5,
-      schedule: CATEGORIES.map((c) => ({
-        category: c.name,
-        targetAge: c.targetAge,
-        uploadTime: `${c.uploadHour}:00 KST`,
-      })),
+      dailyUploads: 1,
+      schedule: [
+        { category: 'Funny Stories', uploadTime: '17:00 KST', cron: '0 8 * * * (UTC)' },
+      ],
+      note: '매일 17시 Funny Stories 1개 (이거누구잘못임?·유익한영상은 수동 트리거만)',
     };
   }
 

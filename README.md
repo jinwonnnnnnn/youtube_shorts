@@ -5,7 +5,7 @@ AI가 매일 유튜브 쇼츠 영상 **1개** (고품질 전략)를 자동 생�
 ## 동작 방식
 
 ```
-08:00 KST — Funny Stories (월~금·일) / 이거누구잘못임? (토)
+17:00 KST — Funny Stories (매일) ← 데이터 분석 기반: 17시 최고 조회수 + 유일 성과 카테고리
         ↓
 ① CommunityService → DC인사이드·보배드림·클리앙 크롤링 (2시간 캐시, 실패 시 seed pool 폴백)
         ↓
@@ -59,12 +59,13 @@ AI가 매일 유튜브 쇼츠 영상 **1개** (고품질 전략)를 자동 생�
 | 알림 | Discord 웹훅 (업로드 완료 / 재인증 필요 시) |
 | 배포 | Fly.io (backend + postgres) / Vercel (frontend) |
 
-## 업로드 스케줄 (하루 1개, 고품질 전략)
+## 업로드 스케줄 (하루 1개, Funny Stories 집중 전략)
 
 | 시간 (KST) | UTC cron | 카테고리 | 요일 | 음성 |
 |-----------|---------|---------|------|------|
-| 08:00 | `0 23 * * 0,1,2,3,4,6` | Funny Stories (웃긴썰) | 월~금·일 | OpenAI coral (폴백: Google Wavenet-D) |
-| 08:00 | `0 23 * * 5` | 이거누구잘못임? (판결썰) | 토 | OpenAI coral (폴백: Google Wavenet-D) |
+| 17:00 | `0 8 * * *` | Funny Stories (웃긴썰) | 매일 | OpenAI coral (폴백: Google Wavenet-D) |
+
+> **전략 근거 (2026-10 데이터 분석)**: 업로드 시간대별 평균 조회수에서 **17시가 최고**(평균 860회). 카테고리별로는 Funny Stories만 유의미한 조회수(평균 90회)를 내고 `이거누구잘못임?`·`유익한영상`은 평균 0회 → **매일 17시 Funny Stories 1개로 집중**. 나머지 카테고리는 코드엔 남아있어 `POST /scheduler/trigger`로 수동 생성 가능.
 
 ### 카테고리별 포맷
 
@@ -407,7 +408,7 @@ media-engineer가 music.service.ts, video.service.ts 수정 → 완료 보고
                        ║         platform-engineer 관할 (인프라·스케줄링)    ║
                        ╠══════════════════════════════════════════════════╣
 [SchedulerService — 오케스트레이터]          scheduler/scheduler.service.ts
-  │  cron 1회/일 (Funny Stories 월~금·일 / 이거누구잘못임? 토) 또는 POST /scheduler/trigger
+  │  cron 1회/일 (매일 17:00 KST Funny Stories) 또는 POST /scheduler/trigger
   │                     ╚══════════════════════════════════════════════════╝
   │
   │  ╔═══════════════════════════════════════╗
@@ -530,15 +531,15 @@ media-engineer가 music.service.ts, video.service.ts 수정 → 완료 보고
 
 채널 성과를 분석하고 다음 콘텐츠 방향을 제시합니다.
 
-- **실행 주기:** 매주 일요일 04:00 KST (자동) + 서버 기동 후 1분 (초기 분석) + 온디맨드
+- **실행 주기:** 매주 월요일 04:00 KST (일 19:00 UTC, 자동) + 서버 기동 후 1분 (초기 분석) + 온디맨드(`GET /analytics`)
 - **동작:**
   1. DB에서 최근 100개 업로드 이력 조회
   2. YouTube Stats API로 조회수·좋아요·댓글 수집
   3. 일당조회수(= 조회수 ÷ 게시일수)로 성과 정규화
-  4. 카테고리별 평균 성과 계산
-  5. 경쟁 채널 벤치마킹 (카테고리별 쿼리 3개, 상위 쇼츠 검색)
-  6. Claude에게 데이터 전달 → 제목 패턴·개선 전략·추천 주제 5개·프롬프트 힌트 생성
-- **출력:** `ChannelInsight` — 다음 콘텐츠 생성 시 `analyticsHints`로 ContentService에 주입
+  4. 카테고리별 평균 성과 + **업로드 시간대별 평균 조회수**(최적 시간 도출) 계산
+  5. 경쟁 채널 벤치마킹 (카테고리별 쿼리, 상위 쇼츠 검색)
+  6. Claude(`claude-sonnet-4-6`, max_tokens 4000)에게 데이터 전달 → 제목 패턴·개선 전략·추천 주제 5개·프롬프트 힌트 생성 (JSON 파싱 실패 시 로깅)
+- **출력:** `ChannelInsight` — 다음 콘텐츠 생성 시 `promptHints`가 `analyticsHints`로 ContentService에 주입(성장 피드백 루프)
 
 #### Agent 5 — 채널 관리 에이전트 (Tool Use) `[담당: platform-engineer]`
 **파일:** `backend/src/agent/agent.service.ts`, `agent/tools/youtube.tools.ts`
@@ -606,6 +607,10 @@ SchedulerService.runPipeline()
 | 2026-10-02 | 음성 교체: ElevenLabs(권한오류) → OpenAI gpt-4o-mini-tts(coral, speed 1.2)로 자연스러움 개선 |
 | 2026-10-02 | 헤더 제목·태그·메타 1.8배 확대 + 그리디 워드랩 오버플로 방지 |
 | 2026-10-02 | 일러스트 비용 최적화: quality=low (영상당 ~$0.10), 장면 5장 + 429 rate limit 재시도 |
+| 2026-10-09 | YouTube Shorts UI 안전영역 적용 — 제목·자막이 상단/하단/우측 UI에 가리던 문제 수정 |
+| 2026-10-09 | 제목 좌우 여백 7%(title-safe)로 확대(확대재생 edge crop 방지), 자막 스크림 0.72→0.42 완화 |
+| 2026-10-18 | **성장 전략 전환**: 업로드 08시→매일 17시(데이터상 최고 조회수), 요일별 2카테고리→Funny Stories 집중 (타 카테고리 평균 0회) |
+| 2026-10-18 | 분석 에이전트 버그 수정: Claude max_tokens 1500→4000 (긴 JSON 잘림으로 제목패턴·추천주제가 빈 값 되던 성장 피드백 루프 단절 해결) + 파싱 실패 로깅 |
 
 ## 주의사항
 
