@@ -17,7 +17,7 @@ AI가 매일 유튜브 쇼츠 영상 **1개** (고품질 전략)를 자동 생�
 ③ TTS 음성 합성
    - OpenAI gpt-4o-mini-tts (1순위, 가장 자연스러움) — coral voice, speed 1.2
      · 환경변수 OPENAI_TTS_VOICE / OPENAI_TTS_SPEED로 조절 가능
-   - 폴백: ElevenLabs → Google Cloud TTS Wavenet-D(웃긴썰·판결썰) / edge-tts HyunsuNeural(유익한영상)
+   - 폴백: ElevenLabs → Google Cloud TTS Wavenet-D(빌링 시) → **edge-tts(최종 보장, 무료)** — 스토리는 여성 SunHi + rate +20%
         ↓
 ④ AI 웹툰 일러스트 생성 (스토리 카테고리)
    - Claude Haiku가 스크립트 → 5개 장면 영어 이미지 프롬프트 생성
@@ -494,7 +494,8 @@ media-engineer가 music.service.ts, video.service.ts 수정 → 완료 보고
 **2-1. TtsService — 음성 합성**
 - OpenAI `gpt-4o-mini-tts` 우선 (가장 자연스러움) — voice `coral`, speed 1.2, 한국어 말투 instructions
   - `OPENAI_TTS_VOICE` / `OPENAI_TTS_SPEED` 환경변수로 조절
-- 폴백: ElevenLabs → Google Cloud TTS `ko-KR-Wavenet-D` → edge-tts `ko-KR-HyunsuNeural`
+- 폴백: ElevenLabs → Google Cloud TTS `ko-KR-Wavenet-D`(빌링 시) → **edge-tts(무료, 최종 보장)** — 스토리 `ko-KR-SunHiNeural`(여성)·유익한영상 `ko-KR-HyunsuNeural`, rate +20%
+  - OpenAI 일시 장애에도 업로드가 끊기지 않도록 edge-tts가 키/빌링 없이 무조건 음성 생성
 - 출력: `uploadId.mp3` + `uploadId.vtt` (자막 타이밍)
 
 **2-2. IllustrationService — AI 웹툰 일러스트**

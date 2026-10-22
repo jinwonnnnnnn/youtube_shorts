@@ -65,14 +65,21 @@ export class TtsService {
       try {
         return await this.synthesizeWithElevenLabs(text, uploadId, category ?? '');
       } catch (err) {
-        this.logger.warn(`ElevenLabs 실패, Google TTS로 폴백: ${err instanceof Error ? err.message : String(err)}`);
+        this.logger.warn(`ElevenLabs 실패, 다음 폴백: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 
+    // Google TTS (빌링 활성화 시) — 실패해도 edge-tts로 계속
     if (category === 'Funny Stories' || category === '이거누구잘못임?') {
-      return this.synthesizeWithGoogle(text, uploadId);
+      try {
+        return await this.synthesizeWithGoogle(text, uploadId);
+      } catch (err) {
+        this.logger.warn(`Google TTS 실패, edge-tts로 폴백: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
-    return this.synthesizeWithEdge(text, uploadId);
+
+    // 최종 보장 폴백 — edge-tts (무료, 빌링/키 불필요). OpenAI 일시 장애에도 업로드 유지
+    return this.synthesizeWithEdge(text, uploadId, category);
   }
 
   private async synthesizeWithOpenAI(text: string, uploadId: string, category: string): Promise<{ audioPath: string; vttPath: string }> {
@@ -175,14 +182,19 @@ export class TtsService {
     return { audioPath, vttPath };
   }
 
-  private async synthesizeWithEdge(text: string, uploadId: string): Promise<{ audioPath: string; vttPath: string }> {
+  private async synthesizeWithEdge(text: string, uploadId: string, category?: string): Promise<{ audioPath: string; vttPath: string }> {
     const audioPath = path.join(this.outputDir, `${uploadId}.mp3`);
     const vttPath = path.join(this.outputDir, `${uploadId}.vtt`);
 
+    // 스토리 카테고리는 OpenAI coral(여성)과 어울리는 여성 음성으로 폴백
+    const isStory = category === 'Funny Stories' || category === '이거누구잘못임?';
+    const voice = isStory ? 'ko-KR-SunHiNeural' : 'ko-KR-HyunsuNeural'; // SunHi: 밝고 친근한 여성
+    const rate = '+20%'; // coral의 speed 1.2와 유사하게
+
     await new Promise<void>((resolve, reject) => {
       const proc = spawn('edge-tts', [
-        '--voice', 'ko-KR-HyunsuNeural',
-        '--rate', '+0%',
+        '--voice', voice,
+        '--rate', rate,
         '--text', text,
         '--write-media', audioPath,
         '--write-subtitles', vttPath,
@@ -196,7 +208,7 @@ export class TtsService {
       proc.on('error', (err) => reject(new Error(`edge-tts 실행 오류: ${err.message}`)));
     });
 
-    this.logger.log(`TTS 완료 (Edge HyunsuNeural): ${audioPath}`);
+    this.logger.log(`TTS 완료 (Edge ${voice}): ${audioPath}`);
     return { audioPath, vttPath };
   }
 

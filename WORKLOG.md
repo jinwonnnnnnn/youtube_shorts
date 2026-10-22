@@ -5,6 +5,19 @@
 
 ---
 
+## 2026-10-22 — TTS 폴백 체인 복구 (업로드 안정성)
+
+### 문제
+- 10-21 08:00 업로드 실패: OpenAI TTS 일시 장애 → ElevenLabs(401 권한없음) → Google TTS(프로젝트 빌링 비활성, `PERMISSION_DENIED`) → 더 못 가고 영상 전체 실패
+- 웃긴썰은 Google이 터미널 폴백이라 edge-tts까지 못 감 → OpenAI 한 번만 삐끗하면 그날 업로드 날아감
+
+### 해결
+- Google TTS를 try/catch로 감싸고, **edge-tts를 최종 보장 폴백**으로 (무료, 빌링/키 불필요)
+- 폴백 체인: OpenAI coral → ElevenLabs → Google(빌링 시) → **edge-tts**
+- edge 폴백 음성을 coral(여성)과 어울리게: 스토리=`ko-KR-SunHiNeural`(여성), rate `+20%`(speed 1.2 유사)
+
+---
+
 ## 2026-10-18 — 성장 전략 전환 + 분석 피드백 루프 버그 수정
 
 ### 배경 (데이터 분석)
