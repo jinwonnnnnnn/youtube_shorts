@@ -129,12 +129,17 @@ export class SchedulerService {
         communitySeeds.funny = [...viralTitles, ...communitySeeds.funny];
         this.logger.log(`유튜브 바이럴 소재 ${viralTitles.length}개 추가 투입`);
       }
-      const generated = await this.content.generateContent(categoryOverride, recentTitles, googleTrends, analyticsHints, communitySeeds);
+      // 하이브리드: 짤(이미지) 속 실제 재밌는 썰을 비전으로 추출 → 1순위 소재 (웃긴썰만)
+      const isFunny = !categoryOverride || categoryOverride === 'Funny Stories';
+      const zzalImages = isFunny ? await this.community.getZzalImages().catch(() => []) : [];
+      const generated = await this.content.generateContent(categoryOverride, recentTitles, googleTrends, analyticsHints, communitySeeds, zzalImages);
       this.agentEvents.emit('content', 'done', `완료! "${generated.title}"`, { category: generated.category, result: generated.title });
 
-      // 카테고리 맞는 쿠팡 어필리에이트 블록 추가
+      // 카테고리 맞는 쿠팡 어필리에이트 블록 추가 + 짤 원글 출처(있으면)
       const affiliateBlock = buildAffiliateBlock(generated.category);
-      const fullDescription = generated.description + affiliateBlock;
+      const sourceBlock = generated.sourceUrl ? `\n\n📌 원글 출처: ${generated.sourceUrl}` : '';
+      const fullDescription = generated.description + sourceBlock + affiliateBlock;
+      if (generated.sourceUrl) this.logger.log(`원글 출처: ${generated.sourceUrl}`);
 
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.SCRIPT_GENERATED, {
         title: generated.title,

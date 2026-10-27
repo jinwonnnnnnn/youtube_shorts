@@ -239,6 +239,36 @@ export class CommunityService {
     return { funny, judgment };
   }
 
+  // ─── 짤(이미지) 수집 — 보배 유머 등은 재밌는 썰을 스크린샷 이미지로 올림 ──────
+  // 이 이미지들을 비전(OpenAI)으로 읽어 실제 썰 텍스트를 추출한다 (ContentService)
+  private zzalCache: { images: { imageUrl: string; postUrl: string }[]; fetchedAt: number } = { images: [], fetchedAt: 0 };
+
+  async getZzalImages(limit = 16): Promise<{ imageUrl: string; postUrl: string }[]> {
+    if (Date.now() - this.zzalCache.fetchedAt < this.CACHE_TTL && this.zzalCache.images.length > 0) {
+      return this.zzalCache.images;
+    }
+    const out: { imageUrl: string; postUrl: string }[] = [];
+    try {
+      const listHtml = await this.fetchHtml('https://www.bobaedream.co.kr/list?code=humor', UA_DESKTOP);
+      const postPaths = [...new Set([...listHtml.matchAll(/\/view\?code=humor&No=\d+/g)].map((m) => m[0]))].slice(0, limit);
+      for (const path of postPaths) {
+        try {
+          const postUrl = 'https://www.bobaedream.co.kr' + path;
+          const html = await this.fetchHtml(postUrl, UA_DESKTOP);
+          // 본문 content 이미지만 (광고/UI 제외): file[1-4].bobaedream.co.kr/humor/...
+          const m = html.match(/https?:\/\/file\d\.bobaedream\.co\.kr\/humor\/[^"'\s]+\.(?:jpg|jpeg|png)/i);
+          if (m) out.push({ imageUrl: m[0], postUrl });
+          await new Promise((r) => setTimeout(r, 250));
+        } catch { /* 개별 글 실패 무시 */ }
+      }
+    } catch (e) {
+      this.logger.warn(`짤 이미지 수집 실패: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    this.zzalCache = { images: out, fetchedAt: Date.now() };
+    this.logger.log(`짤 이미지 수집: ${out.length}개 (보배 유머)`);
+    return out;
+  }
+
   // ─── 본문까지 크롤한 실제 원글 수집 (제목만 X) ───────────────────────────
   private storyCache: { stories: CommunityStory[]; fetchedAt: number } = { stories: [], fetchedAt: 0 };
 

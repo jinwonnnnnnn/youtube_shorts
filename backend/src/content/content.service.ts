@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
+import * as https from 'https';
 
 export interface ThemedTopics {
   theme: string;         // 테마명 (중복 방지 키)
@@ -375,18 +376,84 @@ export interface GeneratedContent {
   category: string;
   tags: string[];
   pexelsQuery: string;
+  sourceUrl?: string; // 짤 원글 출처 (비전으로 추출한 실제 썰인 경우)
 }
 
 @Injectable()
 export class ContentService {
   private readonly logger = new Logger(ContentService.name);
   private readonly client: Anthropic;
+  private readonly openaiKey: string | null;
 
   constructor(private readonly config: ConfigService) {
     this.client = new Anthropic({
       apiKey: config.getOrThrow('ANTHROPIC_API_KEY'),
       timeout: 60_000,
     });
+    this.openaiKey = config.get('OPENAI_API_KEY') ?? null;
+  }
+
+  // 이미지 URL → base64 다운로드 (보배 CDN은 Referer 필요)
+  private downloadImageB64(url: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+      https.get(url, { headers: { 'Referer': 'https://www.bobaedream.co.kr/', 'User-Agent': 'Mozilla/5.0' } }, (res) => {
+        if (res.statusCode !== 200) { res.resume(); return reject(new Error(`img ${res.statusCode}`)); }
+        const chunks: Buffer[] = [];
+        res.on('data', (d: Buffer) => chunks.push(d));
+        res.on('end', () => resolve(Buffer.concat(chunks).toString('base64')));
+      }).on('error', reject).setTimeout(15000, function (this: any) { this.destroy(); reject(new Error('img timeout')); });
+    });
+  }
+
+  // OpenAI 비전으로 짤 1장 읽기 → 재밌는 썰이면 텍스트 반환, 아니면 null
+  private async readZzal(imageUrl: string): Promise<string | null> {
+    if (!this.openaiKey) return null;
+    let b64: string;
+    try { b64 = await this.downloadImageB64(imageUrl); } catch { return null; }
+    const body = JSON.stringify({
+      model: 'gpt-4o-mini',
+      max_tokens: 600,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'text', text: '이미지에 읽을 만한 한국어 텍스트(썰·에피소드·커뮤니티 글·대화 캡처)가 있으면, 그 본문 텍스트를 그대로 옮겨적어줘 (닉네임/조회수/날짜/UI 제외, 맞춤법만 교정). 텍스트가 거의 없는 순수 사진·그림짤이거나, 광고·정치·뉴스기사·혐오/음란 내용이면 그때만 정확히 "SKIP"이라고 답해. 애매하면 텍스트를 옮겨적는 쪽으로.' },
+          { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b64}` } },
+        ],
+      }],
+    });
+    try {
+      const text = await new Promise<string>((resolve, reject) => {
+        const req = https.request({
+          hostname: 'api.openai.com', path: '/v1/chat/completions', method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.openaiKey}`, 'Content-Length': Buffer.byteLength(body) },
+          timeout: 40000,
+        }, (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (d: Buffer) => chunks.push(d));
+          res.on('end', () => {
+            try { resolve(JSON.parse(Buffer.concat(chunks).toString())?.choices?.[0]?.message?.content ?? ''); }
+            catch { resolve(''); }
+          });
+        });
+        req.on('timeout', () => { req.destroy(); reject(new Error('vision timeout')); });
+        req.on('error', reject); req.write(body); req.end();
+      });
+      const clean = text.trim();
+      if (!clean || /^SKIP/i.test(clean) || clean.length < 60) return null;
+      return clean.slice(0, 900);
+    } catch { return null; }
+  }
+
+  // 짤 이미지들 중 첫 번째 재밌는 실제 썰을 추출 (비전)
+  private async extractZzalStory(images: { imageUrl: string; postUrl: string }[]): Promise<{ text: string; sourceUrl: string } | null> {
+    for (const img of images.slice(0, 10)) {
+      const text = await this.readZzal(img.imageUrl);
+      if (text) {
+        this.logger.log(`[짤] 실제 썰 추출 성공 (${text.length}자) 출처: ${img.postUrl}`);
+        return { text, sourceUrl: img.postUrl };
+      }
+    }
+    return null;
   }
 
   getTodayCategory(): CategoryConfig {
@@ -540,13 +607,78 @@ JSON 배열만 응답 (정확히 ${count}개):
     }
   }
 
+  // 비전으로 추출한 실제 썰을 "거의 그대로" 쇼츠 콘텐츠로 변환 (지어내기 금지)
+  private async generateFromRealStory(storyText: string, sourceUrl: string, recentTitles: string[]): Promise<GeneratedContent> {
+    const avoid = recentTitles.length > 0
+      ? `\n(최근 업로드와 소재 겹치면 안 됨: ${recentTitles.slice(0, 8).join(' / ')})`
+      : '';
+    const prompt = `다음은 실제 커뮤니티에서 인기였던 재밌는 썰입니다 (이미지에서 추출, OCR 오타 있을 수 있음).
+이걸 유튜브 쇼츠용 1인칭 나레이션으로 **거의 그대로** 옮기세요.
+
+=== 실제 썰 ===
+${storyText}
+=== 끝 ===
+
+규칙:
+1. 내용·흐름·반전·웃음 포인트를 **절대 바꾸지 말 것**. 지어내기·과장 추가 금지.
+2. OCR 오타만 자연스럽게 교정하고, TTS로 읽기 좋게 구어체 문장만 다듬기.
+3. 1인칭이 아니면 1인칭 관찰자 시점으로 자연스럽게 ("나 오늘 ~ 봤는데").
+4. 마지막에 "공감되면 좋아요~ 댓글로 알려줘요!" 추가.
+5. 제목: 30자 이내, 궁금증 유발, "결말 충격"류 금지, #Shorts 미포함.${avoid}
+
+⚠️ script는 자막으로 표시 — 단어 사이 공백 필수.
+
+JSON만 응답:
+{
+  "title": "30자 이내 제목",
+  "description": "영상 설명 (200~400자, 해시태그 7개+, #Shorts #쇼츠 #웃긴썰 #실화 필수)",
+  "script": "45~60초 1인칭 나레이션 (실제 썰 거의 그대로, 구어체, 한국어 띄어쓰기)",
+  "tags": ["웃긴썰","공감썰","실화","커뮤니티","사이다","Shorts","쇼츠"]
+}`;
+
+    const message = await this.client.messages.create({
+      model: 'claude-opus-4-8', max_tokens: 1600,
+      messages: [{ role: 'user', content: prompt }],
+    });
+    const text = message.content[0].type === 'text' ? message.content[0].text : '';
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error(`실제 썰 변환 파싱 실패: ${text.slice(0, 150)}`);
+    const cleaned = jsonMatch[0].replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+    let parsed: Partial<GeneratedContent>;
+    try { parsed = JSON.parse(cleaned); }
+    catch {
+      parsed = JSON.parse(cleaned.replace(/:\s*"([\s\S]*?)(?<!\\)"/g, (_, v) => `: "${v.replace(/\n/g, '\\n').replace(/\t/g, ' ')}"`));
+    }
+    this.logger.log(`[짤] 실제 썰 기반 콘텐츠 생성: "${parsed.title}"`);
+    return {
+      title: parsed.title ?? '웃긴 썰',
+      description: parsed.description ?? '',
+      script: parsed.script ?? storyText,
+      category: 'Funny Stories',
+      tags: parsed.tags ?? ['웃긴썰', '실화', 'Shorts', '쇼츠'],
+      pexelsQuery: 'funny story',
+      sourceUrl,
+    };
+  }
+
   async generateContent(
     categoryOverride?: string,
     recentTitles: string[] = [],
     googleTrends: string[] = [],
     analyticsHints = '',
     communitySeeds: { funny: string[]; judgment: string[] } = { funny: [], judgment: [] },
+    zzalImages: { imageUrl: string; postUrl: string }[] = [],
   ): Promise<GeneratedContent> {
+    // ── 하이브리드 1순위: 짤(이미지) 속 실제 재밌는 썰을 비전으로 추출해 거의 그대로 사용 ──
+    const isFunnyTarget = !categoryOverride || categoryOverride === 'Funny Stories';
+    if (isFunnyTarget && zzalImages.length > 0) {
+      const zzal = await this.extractZzalStory(zzalImages);
+      if (zzal) {
+        return this.generateFromRealStory(zzal.text, zzal.sourceUrl, recentTitles);
+      }
+      this.logger.log('[짤] 쓸 만한 실제 썰 없음 → 기존 방식으로 폴백');
+    }
+
     const categoryNames = CATEGORIES.map((c) => c.name).join(', ');
     const avoidList = recentTitles.length > 0
       ? `\n⚠️ 최근 업로드와 겹치지 말 것 (소재·장소·상황 레벨에서 중복 금지):\n${recentTitles.slice(0, 15).map((t) => `- ${t}`).join('\n')}`
