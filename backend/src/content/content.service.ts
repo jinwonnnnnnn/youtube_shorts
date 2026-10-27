@@ -393,10 +393,11 @@ export class ContentService {
     this.openaiKey = config.get('OPENAI_API_KEY') ?? null;
   }
 
-  // 이미지 URL → base64 다운로드 (보배 CDN은 Referer 필요)
+  // 이미지 URL → base64 다운로드 (커뮤니티 CDN은 Referer 필요 — 호스트별 설정)
   private downloadImageB64(url: string): Promise<string> {
+    const referer = /dcinside/.test(url) ? 'https://m.dcinside.com/' : 'https://www.bobaedream.co.kr/';
     return new Promise((resolve, reject) => {
-      https.get(url, { headers: { 'Referer': 'https://www.bobaedream.co.kr/', 'User-Agent': 'Mozilla/5.0' } }, (res) => {
+      https.get(url, { headers: { 'Referer': referer, 'User-Agent': 'Mozilla/5.0' } }, (res) => {
         if (res.statusCode !== 200) { res.resume(); return reject(new Error(`img ${res.statusCode}`)); }
         const chunks: Buffer[] = [];
         res.on('data', (d: Buffer) => chunks.push(d));

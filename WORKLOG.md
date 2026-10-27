@@ -5,6 +5,18 @@
 
 ---
 
+## 2026-10-28 (3) — 짤 소스 멀티화 (DC 싱글벙글 추가) + 가장 웃긴 것 선별
+
+### 문제
+- 짤 소스가 보배 유머 단일 → 다양성 부족, "첫 번째 읽히는 짤"만 써서 안 웃긴 감동글 뽑힘
+
+### 해결
+- `getZzalImages` 멀티소스화: **DC 싱글벙글**(`dccdn*.dcinside.co.kr/viewimage.php`) + 보배 유머 병렬 크롤 후 셔플
+  - DC 콘텐츠 이미지 호스트 패턴·Referer 확인해 추출 (download Referer 호스트별 동적 설정)
+- `extractZzalStory`: 여러 짤 병렬 비전 추출 → Claude Haiku로 **가장 웃긴 것 선별**, 다 별로면 폴백
+
+---
+
 ## 2026-10-28 (2) — 대시보드 원글 출처 컬럼
 
 - **추가**: Upload에 `sourceUrl` 필드 (Prisma 마이그레이션 `20261028000000_add_source_url`)
