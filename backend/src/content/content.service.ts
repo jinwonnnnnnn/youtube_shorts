@@ -445,37 +445,43 @@ export class ContentService {
     } catch { return null; }
   }
 
-  // 짤 이미지들에서 실제 썰 여러 개 수집 → 그 중 "가장 웃긴 것" 선별 (비전 + Claude 랭킹)
-  private async extractZzalStory(images: { imageUrl: string; postUrl: string }[]): Promise<{ text: string; sourceUrl: string } | null> {
-    // 1. 여러 짤에서 텍스트 후보 수집 (병렬)
-    const results = await Promise.all(
-      images.slice(0, 10).map(async (img) => {
+  // 실제 썰 후보(텍스트 사이트 + 짤 비전) 수집 → "가장 웃긴 것" 선별 (Claude 랭킹)
+  private async pickBestStory(
+    realTexts: { text: string; sourceUrl: string }[],
+    images: { imageUrl: string; postUrl: string }[],
+  ): Promise<{ text: string; sourceUrl: string } | null> {
+    // 1. 텍스트 썰(사이트)은 그대로 + 짤은 비전으로 읽어 후보에 합침 (병렬)
+    const zzalResults = await Promise.all(
+      images.slice(0, 8).map(async (img) => {
         const text = await this.readZzal(img.imageUrl);
         return text ? { text, sourceUrl: img.postUrl } : null;
       }),
     );
-    const candidates = results.filter((c): c is { text: string; sourceUrl: string } => !!c);
+    const candidates = [
+      ...realTexts,
+      ...zzalResults.filter((c): c is { text: string; sourceUrl: string } => !!c),
+    ];
     if (candidates.length === 0) return null;
-    this.logger.log(`[짤] 실제 썰 후보 ${candidates.length}개 수집 → 가장 웃긴 것 선별 중`);
+    this.logger.log(`[실화] 후보 ${candidates.length}개(텍스트 ${realTexts.length} + 짤 ${candidates.length - realTexts.length}) → 가장 웃긴 것 선별`);
     if (candidates.length === 1) return candidates[0];
 
-    // 2. Claude로 "가장 웃긴/유튜브 쇼츠에 적합한" 것 선별 (감동·정보·광고성 글 배제)
+    // 2. Claude로 가장 웃긴 것 선별 (감동·정보·광고성 글 배제)
     try {
-      const list = candidates.map((c, i) => `[${i}] ${c.text.slice(0, 200)}`).join('\n\n');
+      const list = candidates.map((c, i) => `[${i}] ${c.text.slice(0, 220)}`).join('\n\n');
       const res = await this.client.messages.create({
         model: 'claude-haiku-4-5-20251001',
         max_tokens: 10,
-        messages: [{ role: 'user', content: `다음 커뮤니티 글 중 유튜브 쇼츠 "웃긴썰"로 가장 적합한(제일 웃기고 반전/임팩트 있는) 것의 번호만 답해. 다 재미없으면 -1.\n\n${list}\n\n번호만:` }],
+        messages: [{ role: 'user', content: `다음 커뮤니티 글 중 유튜브 쇼츠 "웃긴썰"로 가장 적합한(제일 웃기고 반전/임팩트 있고 짧게 각색 가능한) 것의 번호만 답해. 다 재미없으면 -1.\n\n${list}\n\n번호만:` }],
       });
       const txt = res.content[0].type === 'text' ? res.content[0].text : '';
       const idx = parseInt((txt.match(/-?\d+/) || ['0'])[0], 10);
       if (idx >= 0 && idx < candidates.length) {
-        this.logger.log(`[짤] ${candidates.length}개 중 [${idx}] 선택 (가장 웃김)`);
+        this.logger.log(`[실화] ${candidates.length}개 중 [${idx}] 선택 (가장 웃김)`);
         return candidates[idx];
       }
-      if (idx === -1) { this.logger.log('[짤] 웃긴 썰 없음 → 폴백'); return null; }
+      if (idx === -1) { this.logger.log('[실화] 웃긴 썰 없음 → 폴백'); return null; }
     } catch (e) {
-      this.logger.warn(`[짤] 선별 실패, 첫 후보 사용: ${e instanceof Error ? e.message : e}`);
+      this.logger.warn(`[실화] 선별 실패, 첫 후보 사용: ${e instanceof Error ? e.message : e}`);
     }
     return candidates[0];
   }
@@ -692,15 +698,16 @@ JSON만 응답:
     analyticsHints = '',
     communitySeeds: { funny: string[]; judgment: string[] } = { funny: [], judgment: [] },
     zzalImages: { imageUrl: string; postUrl: string }[] = [],
+    realTexts: { text: string; sourceUrl: string }[] = [],
   ): Promise<GeneratedContent> {
-    // ── 하이브리드 1순위: 짤(이미지) 속 실제 재밌는 썰을 비전으로 추출해 거의 그대로 사용 ──
+    // ── 하이브리드 1순위: 실제 커뮤니티 썰(텍스트 사이트 + 짤 비전) 중 가장 웃긴 것을 거의 그대로 사용 ──
     const isFunnyTarget = !categoryOverride || categoryOverride === 'Funny Stories';
-    if (isFunnyTarget && zzalImages.length > 0) {
-      const zzal = await this.extractZzalStory(zzalImages);
-      if (zzal) {
-        return this.generateFromRealStory(zzal.text, zzal.sourceUrl, recentTitles);
+    if (isFunnyTarget && (realTexts.length > 0 || zzalImages.length > 0)) {
+      const best = await this.pickBestStory(realTexts, zzalImages);
+      if (best) {
+        return this.generateFromRealStory(best.text, best.sourceUrl, recentTitles);
       }
-      this.logger.log('[짤] 쓸 만한 실제 썰 없음 → 기존 방식으로 폴백');
+      this.logger.log('[실화] 쓸 만한 실제 썰 없음 → 기존 방식으로 폴백');
     }
 
     const categoryNames = CATEGORIES.map((c) => c.name).join(', ');

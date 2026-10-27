@@ -239,6 +239,48 @@ export class CommunityService {
     return { funny, judgment };
   }
 
+  // ─── 텍스트 썰 수집 — 커뮤니티 썰을 글로 모아주는 사이트(월드 스토리 뱅크) ──────
+  // 깨끗한 텍스트라 vision 불필요. 가장 좋은 실제 썰 소스.
+  private textStoryCache: { stories: CommunityStory[]; fetchedAt: number } = { stories: [], fetchedAt: 0 };
+
+  async getTextStories(limit = 12): Promise<CommunityStory[]> {
+    if (Date.now() - this.textStoryCache.fetchedAt < this.CACHE_TTL && this.textStoryCache.stories.length > 0) {
+      return this.textStoryCache.stories;
+    }
+    const out: CommunityStory[] = [];
+    try {
+      const listHtml = await this.fetchHtml('https://story.hobbyspace.org/', UA_DESKTOP);
+      const urls = [...new Set([...listHtml.matchAll(/https:\/\/story\.hobbyspace\.org\/post\/\d+\/[a-z0-9-]+\//g)].map((m) => m[0]))].slice(0, limit);
+      for (const url of urls) {
+        try {
+          const html = await this.fetchHtml(url, UA_DESKTOP);
+          const title = this.extractTitle(html);
+          // <p> 중 한글 비율 높은 문단만 → 본문
+          const ps = [...html.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map((m) =>
+            this.decodeHtmlEntities(m[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim(),
+          );
+          const body = ps
+            .filter((t) => { const ko = (t.match(/[가-힣]/g) || []).length; return ko > 20 && ko / Math.max(t.length, 1) > 0.4; })
+            .join(' ')
+            .slice(0, 900);
+          if (title && body.length >= 80 && !this.isJunk(title + body)) {
+            out.push({ title, body, url, source: '월드스토리뱅크' });
+          }
+          await new Promise((r) => setTimeout(r, 200));
+        } catch { /* 개별 글 실패 무시 */ }
+      }
+    } catch (e) {
+      this.logger.warn(`텍스트 썰 수집 실패: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    this.textStoryCache = { stories: this.shuffle(out), fetchedAt: Date.now() };
+    this.logger.log(`텍스트 썰 수집: ${out.length}개 (월드스토리뱅크)`);
+    return this.textStoryCache.stories;
+  }
+
+  private isJunk(s: string): boolean {
+    return /(대통령|김건희|윤석열|이재명|국민의힘|민주당|구속|검찰|선거|국회의원|속보|코인|주식|부동산|야동|섹스|음란|포르노)/.test(s);
+  }
+
   // ─── 짤(이미지) 수집 — 커뮤니티는 재밌는 썰을 스크린샷 이미지로 많이 올림 ──────
   // 이 이미지들을 비전(OpenAI)으로 읽어 실제 썰 텍스트를 추출한다 (ContentService)
   private zzalCache: { images: { imageUrl: string; postUrl: string }[]; fetchedAt: number } = { images: [], fetchedAt: 0 };

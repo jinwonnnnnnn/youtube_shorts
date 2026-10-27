@@ -141,10 +141,16 @@ export class SchedulerService {
         communitySeeds.funny = [...viralTitles, ...communitySeeds.funny];
         this.logger.log(`유튜브 바이럴 소재 ${viralTitles.length}개 추가 투입`);
       }
-      // 하이브리드: 짤(이미지) 속 실제 재밌는 썰을 비전으로 추출 → 1순위 소재 (웃긴썰만)
+      // 하이브리드: 실제 커뮤니티 썰(텍스트 사이트 + 짤 비전)을 1순위 소재로 (웃긴썰만)
       const isFunny = !categoryOverride || categoryOverride === 'Funny Stories';
-      const zzalImages = isFunny ? await this.community.getZzalImages().catch(() => []) : [];
-      const generated = await this.content.generateContent(categoryOverride, recentTitles, googleTrends, analyticsHints, communitySeeds, zzalImages);
+      const [zzalImages, textStories] = isFunny
+        ? await Promise.all([
+            this.community.getZzalImages().catch(() => []),
+            this.community.getTextStories().catch(() => []),
+          ])
+        : [[], []];
+      const realTexts = textStories.map((s) => ({ text: `${s.title}. ${s.body}`, sourceUrl: s.url }));
+      const generated = await this.content.generateContent(categoryOverride, recentTitles, googleTrends, analyticsHints, communitySeeds, zzalImages, realTexts);
       this.agentEvents.emit('content', 'done', `완료! "${generated.title}"`, { category: generated.category, result: generated.title });
 
       // 카테고리 맞는 쿠팡 어필리에이트 블록 추가 + 짤 원글 출처(있으면)
