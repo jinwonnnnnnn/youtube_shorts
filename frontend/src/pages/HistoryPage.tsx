@@ -17,7 +17,7 @@ function ErrorRow({ upload }: { upload: Upload }) {
   if (upload.status !== 'FAILED' || !upload.errorMessage) return null;
   return (
     <tr className="bg-red-950/20">
-      <td colSpan={7} className="px-4 pb-3">
+      <td colSpan={8} className="px-4 pb-3">
         <button
           onClick={() => setOpen((v) => !v)}
           className="text-xs text-red-400 hover:text-red-300 flex items-center gap-1"
@@ -92,7 +92,7 @@ export function HistoryPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-zinc-800">
-                {['제목', '카테고리', '상태', '생성일', '업로드일', '링크', '액션'].map((h) => (
+                {['제목', '카테고리', '상태', '생성일', '업로드일', '링크', '출처', '액션'].map((h) => (
                   <th key={h} className="px-4 py-3 text-left text-xs font-medium text-zinc-500">
                     {h}
                   </th>
@@ -102,7 +102,7 @@ export function HistoryPage() {
             <tbody className="divide-y divide-zinc-800">
               {uploads.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-zinc-600 text-xs">
+                  <td colSpan={8} className="px-4 py-8 text-center text-zinc-600 text-xs">
                     기록이 없습니다.
                   </td>
                 </tr>
@@ -135,6 +135,21 @@ export function HistoryPage() {
                           className="text-red-400 hover:text-red-300 text-xs transition-colors"
                         >
                           보기 →
+                        </a>
+                      ) : (
+                        <span className="text-zinc-700 text-xs">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {u.sourceUrl ? (
+                        <a
+                          href={u.sourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-sky-400 hover:text-sky-300 text-xs transition-colors"
+                          title={u.sourceUrl}
+                        >
+                          원글 →
                         </a>
                       ) : (
                         <span className="text-zinc-700 text-xs">—</span>

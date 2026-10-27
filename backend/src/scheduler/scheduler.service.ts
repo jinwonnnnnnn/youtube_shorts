@@ -159,6 +159,7 @@ export class SchedulerService {
         script: generated.script,
         category: generated.category,
         tags: generated.tags,
+        sourceUrl: generated.sourceUrl,
       });
 
       // ── 영상제작자 에이전트 ──

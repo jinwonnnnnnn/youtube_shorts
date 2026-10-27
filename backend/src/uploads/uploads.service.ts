@@ -23,6 +23,7 @@ export type UpdateUploadDto = Partial<{
   youtubeUrl: string;
   errorMessage: string;
   uploadedAt: Date;
+  sourceUrl: string;
 }>;
 
 @Injectable()

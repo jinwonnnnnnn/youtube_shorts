@@ -19,6 +19,7 @@ model Upload {
   videoPath    String?
   audioPath    String?
   errorMessage String?
+  sourceUrl    String?      // 짤 원글 출처 (비전으로 추출한 실제 썰인 경우)
   scheduledAt  DateTime
   uploadedAt   DateTime?
   createdAt    DateTime     @default(now())

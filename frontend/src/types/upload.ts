@@ -20,6 +20,7 @@ export interface Upload {
   videoPath: string | null;
   audioPath: string | null;
   errorMessage: string | null;
+  sourceUrl: string | null;
   scheduledAt: string;
   uploadedAt: string | null;
   createdAt: string;
