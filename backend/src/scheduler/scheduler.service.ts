@@ -74,6 +74,18 @@ export class SchedulerService {
   @Cron('0 8 * * *', { timeZone: 'UTC' })  // 매일 17:00 KST — Funny Stories
   async uploadFunnyStories() { await this.runPipeline('Funny Stories'); }
 
+  // ─── 주간 저조 영상 자동 정리 — 매주 월 06:00 KST (= 일 21:00 UTC) ───
+  // 업로드 후 14일 지났는데도 조회수 300 미만이면 삭제 (최근 영상은 성장 여지 보호)
+  @Cron('0 21 * * 0', { timeZone: 'UTC' })
+  async weeklyCleanup() {
+    this.logger.log('=== 주간 저조 영상 자동 정리 (14일+ & 300뷰 미만) ===');
+    const r = await this.cleanupLowPerformingVideos(300, 0, 14).catch((e) => {
+      this.logger.warn(`주간 정리 실패: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    });
+    if (r) this.logger.log(`주간 정리 완료: 삭제 ${r.deleted} / 보존 ${r.kept} / 스킵 ${r.skipped}`);
+  }
+
   // ─── 파이프라인 실행 ──────────────────────────────────────────────────
 
   async runPipeline(
