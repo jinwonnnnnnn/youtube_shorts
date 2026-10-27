@@ -3,23 +3,25 @@ import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs';
 import * as https from 'https';
 
-// 모든 컷에 공통 적용해 스타일 일관성 유지 (레퍼런스 "고전 레전드 썰" 웹툰 스타일)
+// 모든 컷에 공통 적용해 스타일 일관성 유지
+// 스타일 B — 동글동글 귀여운 (쇼츠 바이럴 1순위, 미후네 타카시 풍)
 const STYLE_PREFIX =
-  'korean webtoon manhwa style, clean 2D digital illustration, soft pastel colors, ' +
-  'cute expressive cartoon characters, simple flat background, wholesome, ' +
+  'cute simple rounded cartoon illustration, soft chubby rounded shapes, big heads, ' +
+  'minimal flat design, warm pastel colors, adorable wholesome characters, ' +
+  'thick clean outlines, simple soft background, friendly cozy mood, ' +
   'no text, no speech bubbles, no watermark, no letters';
 
 @Injectable()
 export class IllustrationService {
   private readonly logger = new Logger(IllustrationService.name);
   private readonly apiKey: string | null;
-  // gpt-image-1 기본 (OpenAI 신규 이미지 모델), 환경변수로 전환 가능
+  // gpt-image-1.5 기본 (gpt-image-1은 OpenAI에서 퇴역됨), 환경변수로 전환 가능
   private readonly model: string;
   private readonly quality: string;
 
   constructor(private readonly config: ConfigService) {
     this.apiKey = config.get('OPENAI_API_KEY') ?? null;
-    this.model = config.get('OPENAI_IMAGE_MODEL', 'gpt-image-1');
+    this.model = config.get('OPENAI_IMAGE_MODEL', 'gpt-image-1.5');
     // gpt-image-1 비용/품질 균형 (low/medium/high) — 웹툰엔 medium 충분
     this.quality = config.get('OPENAI_IMAGE_QUALITY', 'medium');
   }

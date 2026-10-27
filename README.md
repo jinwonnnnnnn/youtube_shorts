@@ -19,10 +19,10 @@ AI가 매일 유튜브 쇼츠 영상 **1개** (고품질 전략)를 자동 생�
      · 환경변수 OPENAI_TTS_VOICE / OPENAI_TTS_SPEED로 조절 가능
    - 폴백: ElevenLabs → Google Cloud TTS Wavenet-D(빌링 시) → **edge-tts(최종 보장, 무료)** — 스토리는 여성 SunHi + rate +20%
         ↓
-④ AI 웹툰 일러스트 생성 (스토리 카테고리)
+④ AI 일러스트 생성 (스토리 카테고리, 동글동글 귀여운 스타일)
    - Claude Haiku가 스크립트 → 5개 장면 영어 이미지 프롬프트 생성
-   - OpenAI gpt-image-1 (quality=low 기본)로 세로 일러스트 5장 병렬 생성
-   - 공통 스타일 프리픽스로 웹툰/만화 톤 일관성 유지, 429 rate limit 시 재시도
+   - OpenAI gpt-image-1.5 (quality=low 기본)로 세로 일러스트 5장 병렬 생성
+   - 공통 스타일 프리픽스로 동글동글 귀여운 톤 일관성 유지, 429 rate limit 시 재시도
    - 실패·키 없음 시 → 다크 테마 폴백 / 유익한영상 → Pexels API 실사 footage
         ↓
 ⑤ FFmpeg → 세로 영상(540×960, MP4) 조립
@@ -47,11 +47,11 @@ AI가 매일 유튜브 쇼츠 영상 **1개** (고품질 전략)를 자동 생�
 | 상태관리 | Zustand + TanStack Query |
 | DB | PostgreSQL (Fly.io managed) |
 | AI 스크립트 | Claude API 2단계: Haiku(기획) → Opus(집필) |
-| AI 일러스트 | OpenAI gpt-image-1 (웹툰 스타일, 장면별 5장, quality=low) / 실패 시 다크 테마 폴백 |
+| AI 일러스트 | OpenAI gpt-image-1.5 (동글동글 귀여운 스타일, 장면별 5장, quality=low) / 실패 시 다크 테마 폴백 |
 | 음성합성 | OpenAI gpt-4o-mini-tts (coral, 우선) / ElevenLabs / Google Cloud TTS Wavenet-D / edge-tts (폴백) |
 | 배경음악 | Kevin MacLeod incompetech.com CC BY 3.0 (로컬 캐시 + FFmpeg amix) |
 | 커뮤니티 크롤링 | DC인사이드(모바일)·보배드림·클리앙 실크롤 / 에펨코리아·루리웹·네이트판 seed pool 폴백 |
-| 영상 배경 | 스토리 카테고리: AI 웹툰 일러스트 full-bleed + 커뮤니티 헤더 / 유익한영상: Pexels footage |
+| 영상 배경 | 스토리 카테고리: AI 일러스트(동글동글 귀여운) full-bleed + 커뮤니티 헤더 / 유익한영상: Pexels footage |
 | 영상조립 | FFmpeg (concat demuxer + libx264 + amix 배경음악 믹싱) |
 | 썸네일 | sharp (SVG → JPEG 자동 생성 후 YouTube API로 설정) |
 | 업로드 | YouTube Data API v3 (googleapis) |
@@ -75,7 +75,7 @@ AI가 매일 유튜브 쇼츠 영상 **1개** (고품질 전략)를 자동 생�
 - 구조: 내 상황 설명 → 황당한 전개 → 반전 (결말 클리프행어 금지)
 - 제목 7패턴 로테이션: `실화임? ㅋㅋ` / `레전드급` / `인생역전` / `존버` / `공감 100%` / `이거 보셨어요?` / `찐 현실`
 - CTA: "공감되면 좋아요 눌러요~ 💬 같은 거 겪어봤으면 댓글로!"
-- 영상 스타일: AI 웹툰 일러스트 배경(장면별 전환) + 커뮤니티 헤더 + 대형 자막
+- 영상 스타일: AI 일러스트(동글동글 귀여운) 배경(장면별 전환) + 커뮤니티 헤더 + 대형 자막
 - 소재: DC인사이드 베스트, 보배드림 유머, 클리앙 모두의공원
 
 **이거누구잘못임?**
@@ -84,7 +84,7 @@ AI가 매일 유튜브 쇼츠 영상 **1개** (고품질 전략)를 자동 생�
 - 구조: 1인칭으로 상황 설명 → 두 입장 공정하게 제시 → 판결 요청
 - 제목 공식: 30자 이내, `[갈등 상황] 이거누구잘못임? ⚖️`
 - CTA: "내 편이면 👍, 상대 편이면 💬 달아줘"
-- 영상 스타일: AI 웹툰 일러스트 배경(장면별 전환) + 커뮤니티 헤더 + 대형 자막
+- 영상 스타일: AI 일러스트(동글동글 귀여운) 배경(장면별 전환) + 커뮤니티 헤더 + 대형 자막
 - 소재: DC인사이드 연애(lovelove), seed pool (데이트 비용, 연락 패턴, 이성친구 갈등 등)
 
 > **제목 규칙 (공통)**: 30자 이내, 제목에 `#Shorts` 미포함 (설명에만 삽입), "결말 충격" 표현 금지
@@ -130,7 +130,7 @@ youtube-short/
 │   ├── src/
 │   │   ├── content/        # Claude AI 스크립트 생성 + 장면 프롬프트 + 카테고리 정의
 │   │   ├── community/      # 커뮤니티 크롤링 + 시드풀 (컨텐츠 발굴팀)
-│   │   ├── illustration/   # OpenAI gpt-image-1 AI 웹툰 일러스트 생성
+│   │   ├── illustration/   # OpenAI gpt-image-1.5 AI 일러스트 생성 (동글동글 귀여운 스타일)
 │   │   ├── music/          # 배경음악 관리 (Kevin MacLeod CC0 다운로드·캐시·믹싱)
 │   │   ├── tts/            # OpenAI gpt-4o-mini-tts / ElevenLabs / Google / edge-tts 음성 합성
 │   │   ├── footage/        # Pexels API 실사 영상 다운로드 + 프레임 추출
@@ -163,10 +163,10 @@ DATABASE_URL=postgresql://...
 # AI — Claude (스크립트 생성)
 ANTHROPIC_API_KEY=sk-ant-...
 
-# OpenAI — AI 웹툰 일러스트(gpt-image-1) + 음성(gpt-4o-mini-tts)
+# OpenAI — AI 일러스트(gpt-image-1.5) + 음성(gpt-4o-mini-tts)
 OPENAI_API_KEY=sk-proj-...
 OPENAI_IMAGE_QUALITY=low      # 일러스트 품질 low/medium/high (기본 low, 비용↓)
-OPENAI_IMAGE_MODEL=gpt-image-1 # (선택) 이미지 모델 지정
+OPENAI_IMAGE_MODEL=gpt-image-1.5 # (선택) 이미지 모델 지정 (gpt-image-1은 퇴역)
 OPENAI_TTS_VOICE=coral        # (선택) 음성 지정 (기본 coral)
 OPENAI_TTS_SPEED=1.2          # (선택) 음성 속도 (기본 1.2)
 
@@ -425,7 +425,7 @@ media-engineer가 music.service.ts, video.service.ts 수정 → 완료 보고
   │  ║    media-engineer 관할 (영상·음성)      ║
   ├─→ [Agent 2: 영상제작자]
   │   ├── tts/tts.service.ts                  (OpenAI TTS 음성 합성)
-  │   ├── illustration/illustration.service.ts (gpt-image-1 웹툰 일러스트)
+  │   ├── illustration/illustration.service.ts (gpt-image-1.5 일러스트)
   │   ├── music/music.service.ts              (배경음악 선택·캐시)
   │   ├── footage/footage.service.ts          (Pexels footage 다운로드)
   │   ├── video/image.service.ts              (일러스트+헤더+자막 프레임 합성)
@@ -499,8 +499,8 @@ media-engineer가 music.service.ts, video.service.ts 수정 → 완료 보고
 - 출력: `uploadId.mp3` + `uploadId.vtt` (자막 타이밍)
 
 **2-2. IllustrationService — AI 웹툰 일러스트**
-- OpenAI `gpt-image-1` (quality=low 기본)로 장면별 세로 일러스트(1024x1536) 5장 병렬 생성
-- 공통 스타일 프리픽스로 웹툰/만화 톤 일관성 유지
+- OpenAI `gpt-image-1.5` (quality=low 기본)로 장면별 세로 일러스트(1024x1536) 5장 병렬 생성 — 동글동글 귀여운 스타일(쇼츠 바이럴)
+- 공통 스타일 프리픽스로 동글동글 귀여운 톤 일관성 유지
 - 429 rate limit(tier-1 분당 5장) 시 대기 후 재시도(최대 3회)
 - 키 없음·생성 실패 시 → 다크 테마로 graceful 폴백
 
@@ -612,11 +612,14 @@ SchedulerService.runPipeline()
 | 2026-10-09 | 제목 좌우 여백 7%(title-safe)로 확대(확대재생 edge crop 방지), 자막 스크림 0.72→0.42 완화 |
 | 2026-10-18 | **성장 전략 전환**: 업로드 08시→매일 17시(데이터상 최고 조회수), 요일별 2카테고리→Funny Stories 집중 (타 카테고리 평균 0회) |
 | 2026-10-18 | 분석 에이전트 버그 수정: Claude max_tokens 1500→4000 (긴 JSON 잘림으로 제목패턴·추천주제가 빈 값 되던 성장 피드백 루프 단절 해결) + 파싱 실패 로깅 |
+| 2026-10-22 | TTS 폴백 체인 복구: Google TTS 실패 시 edge-tts(무료) 최종 보장 폴백, 스토리 폴백음성 여성 SunHi+20% (OpenAI 장애에도 업로드 유지) |
+| 2026-10-26 | **일러스트 모델 긴급교체** gpt-image-1(퇴역)→gpt-image-1.5 — 최근 영상 다크테마 폴백되던 문제 수정 |
+| 2026-10-26 | 그림체 B 적용(동글동글 귀여운, 쇼츠 바이럴 스타일) + 썰 소재 개선(정치/뉴스 필터, 커뮤니티 실글을 1순위 소재로 각색) |
 
 ## 주의사항
 
 - YouTube Data API 쿼터: 업로드 1회당 약 1,600 유닛 (기본 10,000/일 → 최대 6회/일)
-- **OpenAI 비용**: 일러스트 gpt-image-1 low 5장 ~$0.08 + TTS ~$0.02 ≈ 영상당 ~$0.10 (하루 1개 → 월 ~$3). `OPENAI_IMAGE_QUALITY`로 조절
+- **OpenAI 비용**: 일러스트 gpt-image-1.5 low 5장 ~$0.08 + TTS ~$0.02 ≈ 영상당 ~$0.10 (하루 1개 → 월 ~$3). `OPENAI_IMAGE_QUALITY`로 조절
 - OpenAI 키 없거나 실패 시 → 일러스트는 다크 테마, 음성은 Google/edge-tts로 자동 폴백
 - ElevenLabs는 Creator 플랜 + `text_to_speech` 권한 필요 (현재는 OpenAI TTS가 1순위)
 - `.env`, `credentials/` 폴더는 절대 커밋하지 마세요

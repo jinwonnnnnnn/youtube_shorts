@@ -584,12 +584,17 @@ JSON만 응답 (다른 텍스트 없이):
         : '';
 
       if (category.name === 'Funny Stories') {
-        const seedBlock = communitySeeds.funny.length > 0
-          ? `\n\n🔥 오늘 커뮤니티 핫 주제 (참고만, 직접 복사 금지):\n${communitySeeds.funny.slice(0, 3).map((s) => `- ${s}`).join('\n')}`
+        const hasSeeds = communitySeeds.funny.length > 0;
+        const seedBlock = hasSeeds
+          ? `\n\n🔥 오늘 실제 커뮤니티(디시·보배드림·클리앙 등) 인기 글 소재 — 이 중 **가장 웃긴 것 하나를 골라** 그 상황을 바탕으로 썰을 각색하세요 (문장 그대로 복사는 금지, 1인칭 썰로 재구성):\n${communitySeeds.funny.slice(0, 6).map((s, i) => `${i + 1}. ${s}`).join('\n')}`
           : '';
+        // 실제 커뮤니티 소재가 있으면 그게 1순위, 없으면 generic 주제 힌트 사용
+        const topicLine = hasSeeds
+          ? `위 커뮤니티 인기 소재 중 하나를 골라 각색 (없으면 주제 힌트 참고: ${subTopic})`
+          : `주제 힌트: ${subTopic}`;
 
         prompt = `당신은 유튜브 쇼츠에서 조회수 터지는 "웃긴썰 읽어주는 남자" 채널 운영자입니다.
-주제 힌트: ${subTopic}${seedBlock}${conceptBlock}
+${topicLine}${seedBlock}${conceptBlock}
 ${avoidList}
 
 핵심 원칙:
