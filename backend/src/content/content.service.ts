@@ -444,16 +444,39 @@ export class ContentService {
     } catch { return null; }
   }
 
-  // 짤 이미지들 중 첫 번째 재밌는 실제 썰을 추출 (비전)
+  // 짤 이미지들에서 실제 썰 여러 개 수집 → 그 중 "가장 웃긴 것" 선별 (비전 + Claude 랭킹)
   private async extractZzalStory(images: { imageUrl: string; postUrl: string }[]): Promise<{ text: string; sourceUrl: string } | null> {
-    for (const img of images.slice(0, 10)) {
-      const text = await this.readZzal(img.imageUrl);
-      if (text) {
-        this.logger.log(`[짤] 실제 썰 추출 성공 (${text.length}자) 출처: ${img.postUrl}`);
-        return { text, sourceUrl: img.postUrl };
+    // 1. 여러 짤에서 텍스트 후보 수집 (병렬)
+    const results = await Promise.all(
+      images.slice(0, 10).map(async (img) => {
+        const text = await this.readZzal(img.imageUrl);
+        return text ? { text, sourceUrl: img.postUrl } : null;
+      }),
+    );
+    const candidates = results.filter((c): c is { text: string; sourceUrl: string } => !!c);
+    if (candidates.length === 0) return null;
+    this.logger.log(`[짤] 실제 썰 후보 ${candidates.length}개 수집 → 가장 웃긴 것 선별 중`);
+    if (candidates.length === 1) return candidates[0];
+
+    // 2. Claude로 "가장 웃긴/유튜브 쇼츠에 적합한" 것 선별 (감동·정보·광고성 글 배제)
+    try {
+      const list = candidates.map((c, i) => `[${i}] ${c.text.slice(0, 200)}`).join('\n\n');
+      const res = await this.client.messages.create({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 10,
+        messages: [{ role: 'user', content: `다음 커뮤니티 글 중 유튜브 쇼츠 "웃긴썰"로 가장 적합한(제일 웃기고 반전/임팩트 있는) 것의 번호만 답해. 다 재미없으면 -1.\n\n${list}\n\n번호만:` }],
+      });
+      const txt = res.content[0].type === 'text' ? res.content[0].text : '';
+      const idx = parseInt((txt.match(/-?\d+/) || ['0'])[0], 10);
+      if (idx >= 0 && idx < candidates.length) {
+        this.logger.log(`[짤] ${candidates.length}개 중 [${idx}] 선택 (가장 웃김)`);
+        return candidates[idx];
       }
+      if (idx === -1) { this.logger.log('[짤] 웃긴 썰 없음 → 폴백'); return null; }
+    } catch (e) {
+      this.logger.warn(`[짤] 선별 실패, 첫 후보 사용: ${e instanceof Error ? e.message : e}`);
     }
-    return null;
+    return candidates[0];
   }
 
   getTodayCategory(): CategoryConfig {
