@@ -113,6 +113,43 @@ interface CrawlResult {
   judgment: string[];
 }
 
+// 본문까지 크롤한 실제 원글 (제목만 X)
+export interface CommunityStory {
+  title: string;
+  body: string;   // 원글 본문 텍스트
+  url: string;    // 원글 출처 URL
+  source: string; // 사이트명
+}
+
+// 본문 크롤 소스 — 리스트에서 글 링크 추출 → 각 글 본문 추출
+// linkPattern 그룹1 = 글 경로(상대/절대), bodyMarkers = 본문 컨테이너 시작 패턴들
+const STORY_SOURCES: {
+  name: string; listUrl: string; base: string; ua: string;
+  linkPattern: RegExp; bodyMarkers: RegExp[]; maxPosts: number;
+}[] = [
+  {
+    name: '에펨코리아 유머', listUrl: 'https://www.fmkorea.com/humor', base: 'https://www.fmkorea.com',
+    ua: 'desktop',
+    linkPattern: /<a href="(\/\d{7,})"\s+class="title"/g,
+    bodyMarkers: [/<div[^>]*class="[^"]*xe_content[^"]*"[^>]*>/g, /<article[^>]*>/g],
+    maxPosts: 4,
+  },
+  {
+    name: 'DC 싱글벙글', listUrl: 'https://m.dcinside.com/board/bungle', base: 'https://m.dcinside.com',
+    ua: 'mobile',
+    linkPattern: /href="(\/board\/bungle\/\d+)"/g,
+    bodyMarkers: [/<div[^>]*class="[^"]*thum-txtin[^"]*"[^>]*>/g, /<div[^>]*class="[^"]*writing_view_box[^"]*"[^>]*>/g],
+    maxPosts: 5,
+  },
+  {
+    name: '클리앙 모두의공원', listUrl: 'https://m.clien.net/service/board/park', base: 'https://m.clien.net',
+    ua: 'mobile',
+    linkPattern: /href="(\/service\/board\/park\/\d+)[^"]*"/g,
+    bodyMarkers: [/<div[^>]*class="[^"]*post_article[^"]*"[^>]*>/g, /<article[^>]*>/g],
+    maxPosts: 4,
+  },
+];
+
 interface SeedCache extends CrawlResult {
   fetchedAt: number;
 }
@@ -124,8 +161,9 @@ const UA_DESKTOP = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 
 const COMMUNITY_SOURCES = [
   {
-    name: 'DC인사이드 베스트',
-    url: 'https://m.dcinside.com/board/dcbest',
+    // 싱글벙글 갤러리 — 실베(정치글)보다 훨씬 웃긴 짤/썰 전문
+    name: 'DC 싱글벙글',
+    url: 'https://m.dcinside.com/board/bungle',
     type: 'funny' as const,
     titlePattern: /<span class="subjectin">(?:<b>[^<]*<\/b>\s*)?([가-힣a-zA-Z0-9][^<\n]{7,70})<\/span>/g,
     captureGroup: 1,
@@ -199,6 +237,86 @@ export class CommunityService {
     this.cache = { funny, judgment, fetchedAt: Date.now() };
     this.logger.log(`커뮤니티 시드 업데이트: 웃긴썰 ${funny.length}개 (크롤 ${crawled.funny.length}), 판결 ${judgment.length}개 (크롤 ${crawled.judgment.length})`);
     return { funny, judgment };
+  }
+
+  // ─── 본문까지 크롤한 실제 원글 수집 (제목만 X) ───────────────────────────
+  private storyCache: { stories: CommunityStory[]; fetchedAt: number } = { stories: [], fetchedAt: 0 };
+
+  async getStories(): Promise<CommunityStory[]> {
+    if (Date.now() - this.storyCache.fetchedAt < this.CACHE_TTL && this.storyCache.stories.length > 0) {
+      return this.storyCache.stories;
+    }
+    const results = await Promise.allSettled(STORY_SOURCES.map((s) => this.crawlStories(s)));
+    const stories: CommunityStory[] = [];
+    for (const r of results) if (r.status === 'fulfilled') stories.push(...r.value);
+
+    this.storyCache = { stories: this.shuffle(stories), fetchedAt: Date.now() };
+    this.logger.log(`원글 본문 수집: ${stories.length}개 (${STORY_SOURCES.map((s) => s.name).join(', ')})`);
+    return this.storyCache.stories;
+  }
+
+  private async crawlStories(src: (typeof STORY_SOURCES)[number]): Promise<CommunityStory[]> {
+    const ua = src.ua === 'mobile' ? UA_MOBILE : UA_DESKTOP;
+    const out: CommunityStory[] = [];
+    try {
+      const listHtml = await this.fetchHtml(src.listUrl, ua);
+      src.linkPattern.lastIndex = 0;
+      const paths = [...new Set([...listHtml.matchAll(src.linkPattern)].map((m) => m[1]))].slice(0, src.maxPosts);
+      for (const p of paths) {
+        try {
+          const url = p.startsWith('http') ? p : src.base + p;
+          const html = await this.fetchHtml(url, ua);
+          const title = this.extractTitle(html);
+          const body = this.extractBody(html, src.bodyMarkers);
+          if (this.isGoodStory(title, body)) {
+            out.push({ title, body, url, source: src.name });
+          }
+          await new Promise((r) => setTimeout(r, 300));
+        } catch { /* 개별 글 실패 무시 */ }
+      }
+      this.logger.log(`[${src.name}] 원글 본문 ${out.length}개 수집 (링크 ${paths.length})`);
+    } catch (e) {
+      this.logger.warn(`[${src.name}] 본문 크롤 실패: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return out;
+  }
+
+  private extractTitle(html: string): string {
+    const m = html.match(/<title>([^<]+)<\/title>/);
+    if (!m) return '';
+    // 사이트명 꼬리표 제거 (" - 실시간 베스트 갤러리", " | 보배드림" 등)
+    return this.decodeHtmlEntities(m[1].split(/[-|]/)[0].trim()).slice(0, 80);
+  }
+
+  private extractBody(html: string, markers: RegExp[]): string {
+    for (const marker of markers) {
+      marker.lastIndex = 0;
+      const m = marker.exec(html);
+      if (!m) continue;
+      // 컨테이너 시작 이후 큰 덩어리를 잘라 태그 제거 (중첩 div 대응)
+      const chunk = html.slice(m.index + m[0].length, m.index + m[0].length + 5000);
+      const text = this.decodeHtmlEntities(
+        chunk
+          .replace(/<script[\s\S]*?<\/script>/gi, '')
+          .replace(/<style[\s\S]*?<\/style>/gi, '')
+          .replace(/<br\s*\/?>/gi, '\n')
+          .replace(/<\/(p|div)>/gi, '\n')
+          .replace(/<[^>]+>/g, ' '),
+      ).replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
+      if (text.length >= 60) return text.slice(0, 700);
+    }
+    return '';
+  }
+
+  // 썰로 쓸 만한 글인지 — 길이·내러티브·노이즈 필터
+  private isGoodStory(title: string, body: string): boolean {
+    if (!title || body.length < 60 || body.length > 700) return false;
+    const junk = /(대통령|김건희|윤석열|이재명|국민의힘|민주당|구속|검찰|재판|선거|국회|의원|장관|정부|속보|단독|폭로|확진|참사|규탄|시위|탄핵|코인|주식|부동산|환율|야동|섹스|음란|포르노)/;
+    if (junk.test(title) || junk.test(body)) return false;
+    // 한글 비율 60% 이상 (영어/숫자/이미지캡션 글 제외)
+    const ko = (body.match(/[가-힣]/g) || []).length;
+    if (ko / body.length < 0.4) return false;
+    return true;
   }
 
   private decodeHtmlEntities(text: string): string {

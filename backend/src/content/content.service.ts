@@ -453,21 +453,31 @@ export class ContentService {
   }
 
   // Phase 1: Haiku로 스토리 컨셉 3개 기획 → Phase 2: Opus가 최선 선택해 완성
+  // seeds(실제 커뮤니티 인기 소재)가 있으면 그걸 기반으로 기획 (generic 지어내기 방지)
   private async researchConcepts(
     category: CategoryConfig,
     subTopic: string,
     googleTrends: string[],
+    seeds: string[] = [],
   ): Promise<string> {
     const trendBlock = googleTrends.length > 0
       ? `\n오늘 한국 트렌딩 키워드: ${googleTrends.slice(0, 8).join(', ')}`
       : '';
 
+    const hasSeeds = seeds.length > 0;
+    const sourceBlock = hasSeeds
+      ? `실제 커뮤니티(디시 싱글벙글·보배드림·클리앙) 인기 글 소재 — 이 중 가장 웃긴 상황들을 골라 기획하세요:\n${seeds.slice(0, 8).map((s, i) => `${i + 1}. ${s}`).join('\n')}`
+      : `소재: ${subTopic}`;
+
     const instruction = category.name === 'Funny Stories'
-      ? '웃긴썰 에피소드 3가지를 기획하세요. 각각 실제 있을 법한 황당하거나 공감되는 상황.'
+      ? (hasSeeds
+          ? '위 실제 커뮤니티 소재 중 가장 웃긴 상황 3개를 골라, 각각 유튜브 쇼츠용 웃긴썰로 구체화하세요. 억지로 지어내지 말고 실제 소재의 황당 포인트를 살리세요.'
+          : '웃긴썰 에피소드 3가지를 기획하세요. 각각 실제 있을 법한 황당하거나 공감되는 상황.')
       : '연애·커플 갈등 사연 3가지를 기획하세요. 양쪽 모두 이해되는, 판결이 팽팽한 상황.';
 
     const prompt = `한국 YouTube Shorts 콘텐츠 기획자입니다.
-카테고리: ${category.name} / 소재: ${subTopic}${trendBlock}
+카테고리: ${category.name}
+${sourceBlock}${trendBlock}
 
 ${instruction}
 
@@ -576,9 +586,11 @@ JSON만 응답 (다른 텍스트 없이):
       const subTopic = this.pickSubTopic(category, recentTitles);
       this.logger.log(`콘텐츠 생성: [${category.name}] ${subTopic}`);
 
-      // Phase 1: Haiku로 스토리 컨셉 3개 먼저 기획
+      // Phase 1: Haiku로 스토리 컨셉 3개 먼저 기획 (실제 커뮤니티 소재 기반)
       const needsResearch = category.name === 'Funny Stories' || category.name === '이거누구잘못임?';
-      const rawConcepts = needsResearch ? await this.researchConcepts(category, subTopic, googleTrends) : '';
+      const researchSeeds = category.name === 'Funny Stories' ? communitySeeds.funny
+        : category.name === '이거누구잘못임?' ? communitySeeds.judgment : [];
+      const rawConcepts = needsResearch ? await this.researchConcepts(category, subTopic, googleTrends, researchSeeds) : '';
       const conceptBlock = rawConcepts
         ? `\n\n🎯 기획된 스토리 컨셉 3가지 (가장 재미있는 것 하나를 선택해 완성):\n${rawConcepts}`
         : '';

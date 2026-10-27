@@ -117,8 +117,18 @@ export class SchedulerService {
         this.logger.log(`채널 기존 영상 ${channelTitles.length}개 제목 로드 → 중복 방지`)
       }
       this.agentEvents.emit('content', 'working', 'Claude가 트렌딩 분석 후 콘텐츠 생성 중...', { category: lockKey });
-      const analyticsHints = this.analytics.getInsight()?.promptHints ?? '';
+      const insight = this.analytics.getInsight();
+      const analyticsHints = insight?.promptHints ?? '';
       const communitySeeds = await this.community.getSeeds();
+      // 유튜브 경쟁사 바이럴 쇼츠 제목도 소재로 투입 (검증된 인기 소재)
+      const viralTitles = (insight?.topCompetitors ?? [])
+        .filter((c) => c.category === '웃긴썰')
+        .map((c) => c.title)
+        .slice(0, 4);
+      if (viralTitles.length > 0) {
+        communitySeeds.funny = [...viralTitles, ...communitySeeds.funny];
+        this.logger.log(`유튜브 바이럴 소재 ${viralTitles.length}개 추가 투입`);
+      }
       const generated = await this.content.generateContent(categoryOverride, recentTitles, googleTrends, analyticsHints, communitySeeds);
       this.agentEvents.emit('content', 'done', `완료! "${generated.title}"`, { category: generated.category, result: generated.title });
 
