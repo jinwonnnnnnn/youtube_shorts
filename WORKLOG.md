@@ -11,9 +11,15 @@
 - 짤 소스가 보배 유머 단일 → 다양성 부족, "첫 번째 읽히는 짤"만 써서 안 웃긴 감동글 뽑힘
 
 ### 해결
-- `getZzalImages` 멀티소스화: **DC 싱글벙글**(`dccdn*.dcinside.co.kr/viewimage.php`) + 보배 유머 병렬 크롤 후 셔플
-  - DC 콘텐츠 이미지 호스트 패턴·Referer 확인해 추출 (download Referer 호스트별 동적 설정)
+- `getZzalImages` 멀티소스화: **DC 실베 + DC 싱글벙글 + 루리웹 유머 + 보배 유머** 병렬 크롤 후 셔플
+  - DC: `dccdn*.dcinside.co.kr/viewimage.php` / 루리웹: `i[1-3].ruliweb.com` / 보배: `file*.bobaedream.co.kr/humor`
+  - download Referer 호스트별 동적 설정
 - `extractZzalStory`: 여러 짤 병렬 비전 추출 → Claude Haiku로 **가장 웃긴 것 선별**, 다 별로면 폴백
+
+### 막힌 소스 (기록 — 반복 방지)
+- **에펨**: 봇 차단 강화("에펨코리아 보안 시스템" 페이지) — 로컬에서도 글 본문 차단. 단순 HTTP 불가 → 스크래핑 프록시 필요
+- **네이트판·더쿠**: JS 렌더링 (크롤러엔 빈 페이지) → 프록시(render) 또는 헤드리스 필요
+- **웃긴대학**: 리스트 파싱 추가 작업 필요
 
 ---
 

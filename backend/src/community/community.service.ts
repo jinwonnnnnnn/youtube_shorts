@@ -244,11 +244,22 @@ export class CommunityService {
   private zzalCache: { images: { imageUrl: string; postUrl: string }[]; fetchedAt: number } = { images: [], fetchedAt: 0 };
 
   // 짤 이미지 소스 — 리스트에서 글 링크 추출 → 각 글의 content 이미지 1장
+  // (에펨·더쿠는 Fly 데이터센터 IP 차단/JS라 제외 — 프록시 필요)
   private readonly ZZAL_SOURCES = [
+    {
+      name: 'DC 실베', listUrl: 'https://m.dcinside.com/board/dcbest', base: 'https://m.dcinside.com', ua: UA_MOBILE,
+      linkRe: /\/board\/dcbest\/\d+/g,
+      imgRe: /https?:\/\/dccdn\d+\.dcinside\.co\.kr\/viewimage\.php\?no=[0-9a-f]+/i,
+    },
     {
       name: 'DC 싱글벙글', listUrl: 'https://m.dcinside.com/board/bungle', base: 'https://m.dcinside.com', ua: UA_MOBILE,
       linkRe: /\/board\/bungle\/\d+/g,
       imgRe: /https?:\/\/dccdn\d+\.dcinside\.co\.kr\/viewimage\.php\?no=[0-9a-f]+/i,
+    },
+    {
+      name: '루리웹 유머', listUrl: 'https://bbs.ruliweb.com/community/board/300143/list?view=default', base: 'https://bbs.ruliweb.com', ua: UA_DESKTOP,
+      linkRe: /\/community\/board\/300143\/read\/\d+/g,
+      imgRe: /https?:\/\/i\d\.ruliweb\.com\/[^"'\s]+\.(?:jpg|jpeg|png|gif)/i,
     },
     {
       name: '보배 유머', listUrl: 'https://www.bobaedream.co.kr/list?code=humor', base: 'https://www.bobaedream.co.kr', ua: UA_DESKTOP,
