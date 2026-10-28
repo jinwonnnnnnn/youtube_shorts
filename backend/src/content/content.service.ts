@@ -486,6 +486,65 @@ export class ContentService {
     return candidates[0];
   }
 
+  // 실제 썰들(텍스트 + 짤 비전) → 제목·요약 붙인 "후보 N개" 생성 (승인 큐용)
+  async collectStoryCandidates(
+    realTexts: { text: string; sourceUrl: string; source?: string }[],
+    images: { imageUrl: string; postUrl: string }[],
+    topN = 7,
+  ): Promise<{ title: string; summary: string; storyText: string; sourceUrl: string; source: string }[]> {
+    // 짤 비전 추출 합치기
+    const zzalResults = await Promise.all(
+      images.slice(0, 8).map(async (img) => {
+        const text = await this.readZzal(img.imageUrl);
+        return text ? { text, sourceUrl: img.postUrl, source: 'DC/보배/루리웹 짤' } : null;
+      }),
+    );
+    const pool = [
+      ...realTexts.map((r) => ({ ...r, source: r.source ?? '월드스토리뱅크' })),
+      ...zzalResults.filter((c): c is { text: string; sourceUrl: string; source: string } => !!c),
+    ];
+    if (pool.length === 0) return [];
+
+    // Claude로 가장 웃긴 topN개 선별 + 각 제목/요약 생성 (한 번의 호출)
+    const list = pool.map((c, i) => `[${i}] ${c.text.slice(0, 260)}`).join('\n\n');
+    const prompt = `다음은 커뮤니티 실제 썰 ${pool.length}개입니다. 유튜브 쇼츠 "웃긴썰"로 가장 적합한(웃기고 반전/임팩트 있는) 것 최대 ${topN}개를 골라주세요. 감동·정보·맛집·광고·정치 글은 제외.
+
+${list}
+
+각 선택에 대해 JSON 배열로만 응답:
+[{"index": 원본번호, "title": "30자 이내 흥미로운 제목", "summary": "한 줄 요약(재미 포인트)"}]`;
+    try {
+      const res = await this.client.messages.create({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 1500,
+        messages: [{ role: 'user', content: prompt }],
+      });
+      const txt = res.content[0].type === 'text' ? res.content[0].text : '';
+      const m = txt.match(/\[[\s\S]*\]/);
+      if (!m) return [];
+      const picks = JSON.parse(m[0]) as { index: number; title: string; summary: string }[];
+      const out = picks
+        .filter((p) => pool[p.index])
+        .map((p) => ({
+          title: p.title,
+          summary: p.summary,
+          storyText: pool[p.index].text,
+          sourceUrl: pool[p.index].sourceUrl,
+          source: pool[p.index].source,
+        }));
+      this.logger.log(`[후보] ${pool.length}개 중 ${out.length}개 후보 생성`);
+      return out;
+    } catch (e) {
+      this.logger.warn(`[후보] 생성 실패: ${e instanceof Error ? e.message : e}`);
+      return [];
+    }
+  }
+
+  // 승인된 후보의 썰 텍스트 → 영상 콘텐츠 (공개 메서드)
+  async generateFromApprovedStory(storyText: string, sourceUrl: string, recentTitles: string[] = []): Promise<GeneratedContent> {
+    return this.generateFromRealStory(storyText, sourceUrl, recentTitles);
+  }
+
   getTodayCategory(): CategoryConfig {
     const daysSinceEpoch = Math.floor(Date.now() / 86_400_000);
     return ROTATING_CATEGORIES[daysSinceEpoch % ROTATING_CATEGORIES.length];

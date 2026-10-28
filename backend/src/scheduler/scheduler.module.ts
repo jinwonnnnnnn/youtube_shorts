@@ -12,9 +12,10 @@ import { ThumbnailModule } from '../thumbnail/thumbnail.module';
 import { AnalyticsModule } from '../analytics/analytics.module';
 import { CommunityModule } from '../community/community.module';
 import { MusicModule } from '../music/music.module';
+import { CandidatesModule } from '../candidates/candidates.module';
 
 @Module({
-  imports: [ContentModule, TtsModule, VideoModule, YoutubeModule, UploadsModule, AgentEventsModule, TrendsModule, ThumbnailModule, AnalyticsModule, CommunityModule, MusicModule],
+  imports: [ContentModule, TtsModule, VideoModule, YoutubeModule, UploadsModule, AgentEventsModule, TrendsModule, ThumbnailModule, AnalyticsModule, CommunityModule, MusicModule, CandidatesModule],
   providers: [SchedulerService],
   controllers: [SchedulerController],
   exports: [SchedulerService],

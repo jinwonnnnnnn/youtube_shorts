@@ -5,6 +5,25 @@
 
 ---
 
+## 2026-10-28 (5) — 콘텐츠 승인 큐 (대시보드에서 미리 검토 후 업로드)
+
+### 요구
+- 업로드 전 주제를 미리 뽑아 대시보드에 띄우고, 사용자가 보고 재밌으면 승인/아니면 거절
+
+### 구현 (풀스택)
+- **Prisma** `StoryCandidate` 모델 + `CandidateStatus`(PENDING/APPROVED/REJECTED/USED) + 마이그레이션
+- **ContentService.collectStoryCandidates**: 실제 썰 풀(텍스트+짤)에서 topN개 선별 + 각 제목·요약 생성
+- **CandidatesModule/Service/Controller**: 생성·목록·승인·거절·삭제 + `takeNextApproved`
+  - 주간 자동 생성 크론(매주 월 05시 KST, 대기 3개 미만일 때)
+- **SchedulerService**: runPipeline 0순위 — 승인된 후보 있으면 그걸로 제작(USED 마킹), 없으면 기존 하이브리드
+- **프론트**: `콘텐츠 승인` 페이지(/candidates) — 후보 카드(제목·요약·원문·출처) + 승인/거절 버튼 + 새 후보 뽑기, 사이드바 메뉴 추가
+- API: `/candidates` GET, `/candidates/generate` POST, `/candidates/:id/approve|reject` PATCH, DELETE
+
+### 흐름
+후보 자동/수동 생성 → 대시보드서 검토 → 승인 → 매일 17시 크론이 승인 후보 우선 제작 → USED
+
+---
+
 ## 2026-10-28 (4) — 텍스트 썰 사이트 추가 (월드스토리뱅크) — 지어내기 대폭 감소
 
 ### 배경

@@ -35,3 +35,24 @@ enum UploadStatus {
   PUBLISHED
   FAILED
 }
+
+// 업로드 전 미리 뽑아둔 콘텐츠 후보 — 사용자가 대시보드에서 승인/거절
+model StoryCandidate {
+  id        String          @id @default(cuid())
+  title     String          // 미리보기용 제목
+  summary   String          @db.Text  // 한 줄 요약 (사용자가 재미 판단용)
+  storyText String          @db.Text  // 실제 썰 원문 (승인 시 이걸로 영상 제작)
+  sourceUrl String?         // 원글 출처
+  source    String?         // 소스명 (월드스토리뱅크/DC 등)
+  status    CandidateStatus @default(PENDING)
+  category  String          @default("Funny Stories")
+  usedAt    DateTime?       // 영상 제작에 사용된 시각
+  createdAt DateTime        @default(now())
+}
+
+enum CandidateStatus {
+  PENDING   // 승인 대기
+  APPROVED  // 승인됨 (업로드 대상)
+  REJECTED  // 거절됨
+  USED      // 영상 제작에 사용 완료
+}

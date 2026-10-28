@@ -14,6 +14,7 @@ import { ThumbnailService } from '../thumbnail/thumbnail.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { CommunityService } from '../community/community.service';
 import { MusicService } from '../music/music.service';
+import { CandidatesService } from '../candidates/candidates.service';
 import { UploadStatus } from '@prisma/client';
 
 // ─── 카테고리별 쿠팡 파트너스 링크 ──────────────────────────────────────────
@@ -65,6 +66,7 @@ export class SchedulerService {
     private readonly analytics: AnalyticsService,
     private readonly community: CommunityService,
     private readonly music: MusicService,
+    private readonly candidates: CandidatesService,
   ) {}
 
   // ─── 하루 1개 고품질 업로드 — 매일 17:00 KST (= 08:00 UTC) ───
@@ -141,16 +143,26 @@ export class SchedulerService {
         communitySeeds.funny = [...viralTitles, ...communitySeeds.funny];
         this.logger.log(`유튜브 바이럴 소재 ${viralTitles.length}개 추가 투입`);
       }
-      // 하이브리드: 실제 커뮤니티 썰(텍스트 사이트 + 짤 비전)을 1순위 소재로 (웃긴썰만)
       const isFunny = !categoryOverride || categoryOverride === 'Funny Stories';
-      const [zzalImages, textStories] = isFunny
-        ? await Promise.all([
-            this.community.getZzalImages().catch(() => []),
-            this.community.getTextStories().catch(() => []),
-          ])
-        : [[], []];
-      const realTexts = textStories.map((s) => ({ text: `${s.title}. ${s.body}`, sourceUrl: s.url }));
-      const generated = await this.content.generateContent(categoryOverride, recentTitles, googleTrends, analyticsHints, communitySeeds, zzalImages, realTexts);
+
+      // 0순위: 사용자가 승인한 후보가 있으면 그걸로 제작 (승인 큐)
+      let generated;
+      const approved = isFunny ? await this.candidates.takeNextApproved().catch(() => null) : null;
+      if (approved) {
+        this.logger.log(`승인된 후보 사용: "${approved.title}" (출처: ${approved.sourceUrl ?? '-'})`);
+        this.agentEvents.emit('content', 'working', `승인된 콘텐츠 제작: "${approved.title}"`, { category: lockKey });
+        generated = await this.content.generateFromApprovedStory(approved.storyText, approved.sourceUrl ?? '', recentTitles);
+      } else {
+        // 하이브리드: 실제 커뮤니티 썰(텍스트 사이트 + 짤 비전)을 1순위 소재로 (웃긴썰만)
+        const [zzalImages, textStories] = isFunny
+          ? await Promise.all([
+              this.community.getZzalImages().catch(() => []),
+              this.community.getTextStories().catch(() => []),
+            ])
+          : [[], []];
+        const realTexts = textStories.map((s) => ({ text: `${s.title}. ${s.body}`, sourceUrl: s.url }));
+        generated = await this.content.generateContent(categoryOverride, recentTitles, googleTrends, analyticsHints, communitySeeds, zzalImages, realTexts);
+      }
       this.agentEvents.emit('content', 'done', `완료! "${generated.title}"`, { category: generated.category, result: generated.title });
 
       // 카테고리 맞는 쿠팡 어필리에이트 블록 추가 + 짤 원글 출처(있으면)

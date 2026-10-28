@@ -1,9 +1,18 @@
 import axios from 'axios';
 import type { Upload, UploadStats } from '../types/upload';
+import type { StoryCandidate } from '../types/candidate';
 
 const client = axios.create({ baseURL: import.meta.env.VITE_API_URL ?? '/api' });
 
 export const api = {
+  candidates: {
+    list: (status?: string) =>
+      client.get<StoryCandidate[]>('/candidates', { params: status ? { status } : {} }).then((r) => r.data),
+    generate: (topN = 7) => client.post<StoryCandidate[]>('/candidates/generate', { topN }).then((r) => r.data),
+    approve: (id: string) => client.patch(`/candidates/${id}/approve`).then((r) => r.data),
+    reject: (id: string) => client.patch(`/candidates/${id}/reject`).then((r) => r.data),
+    delete: (id: string) => client.delete(`/candidates/${id}`).then((r) => r.data),
+  },
   uploads: {
     list: (skip = 0, take = 20) =>
       client.get<Upload[]>('/uploads', { params: { skip, take } }).then((r) => r.data),

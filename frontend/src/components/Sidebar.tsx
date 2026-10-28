@@ -2,6 +2,7 @@ import { NavLink } from 'react-router-dom';
 
 const NAV = [
   { to: '/',        label: '대시보드',    icon: '◈' },
+  { to: '/candidates', label: '콘텐츠 승인', icon: '✅' },
   { to: '/history', label: '업로드 기록', icon: '◉' },
   { to: '/agents',  label: '에이전트 오피스', icon: '🏢' },
   { to: '/analytics', label: '채널 분석', icon: '📊' },
