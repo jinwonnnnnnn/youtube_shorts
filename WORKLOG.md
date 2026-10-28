@@ -5,6 +5,21 @@
 
 ---
 
+## 2026-10-28 (6) — 텍스트 소스: 월드스토리뱅크 제거 → Google Custom Search
+
+### 배경
+- 월드스토리뱅크(hobbyspace) 고정 소스가 감동/정보/맛집글 위주 → 웃긴썰 적중률 낮음
+- 사용자 요구: "웃긴썰 모음" 실제 구글 검색 결과에서 소스 가져오기
+- 직접 구글/DDG 크롤은 봇 차단 확인 → **Google Custom Search JSON API**(무료 100/일)로 전환
+
+### 구현
+- `getTextStories`: hobbyspace 고정 크롤 제거 → `SEARCH_QUERIES`(웃긴썰 모음/개웃긴 썰 등) 중 랜덤 쿼리로 Custom Search → 결과 URL 10개 크롤 → `<p>` 한글 문단 본문 추출
+- 매번 다른 검색이라 소스 다양·최신. 출처는 결과 도메인(hostname)
+- 환경변수 `GOOGLE_SEARCH_API_KEY`, `GOOGLE_SEARCH_CX` (미설정 시 짤 소스만 사용, graceful)
+- 짤 소스(DC·루리웹·보배)는 그대로 유지
+
+---
+
 ## 2026-10-28 (5) — 콘텐츠 승인 큐 (대시보드에서 미리 검토 후 업로드)
 
 ### 요구

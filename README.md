@@ -182,6 +182,10 @@ YOUTUBE_REFRESH_TOKEN=...   # /youtube/auth 인증 후 발급
 # Google Cloud TTS (TTS 최종 폴백용)
 GOOGLE_CREDENTIALS_B64=...  # base64 인코딩된 서비스 계정 JSON
 
+# Google Custom Search (웃긴썰 모음 검색 → 실제 썰 소스)
+GOOGLE_SEARCH_API_KEY=AIza...
+GOOGLE_SEARCH_CX=...   # programmablesearchengine.google.com 검색엔진 ID
+
 # Pexels (영상 배경)
 PEXELS_API_KEY=...
 

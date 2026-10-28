@@ -239,41 +239,64 @@ export class CommunityService {
     return { funny, judgment };
   }
 
-  // ─── 텍스트 썰 수집 — 커뮤니티 썰을 글로 모아주는 사이트(월드 스토리 뱅크) ──────
-  // 깨끗한 텍스트라 vision 불필요. 가장 좋은 실제 썰 소스.
+  // ─── 텍스트 썰 수집 — Google Custom Search로 "웃긴썰 모음" 검색 → 결과 페이지 크롤 ──────
+  // 매번 실제 검색이라 소스가 다양하고 최신. 깨끗한 본문 텍스트 추출(vision 불필요).
   private textStoryCache: { stories: CommunityStory[]; fetchedAt: number } = { stories: [], fetchedAt: 0 };
+
+  private readonly SEARCH_QUERIES = [
+    '웃긴 썰 모음 레전드',
+    '개웃긴 썰 ㅋㅋ 실화',
+    '황당한 경험담 썰 모음',
+    '직장 알바 웃긴 썰',
+  ];
 
   async getTextStories(limit = 12): Promise<CommunityStory[]> {
     if (Date.now() - this.textStoryCache.fetchedAt < this.CACHE_TTL && this.textStoryCache.stories.length > 0) {
       return this.textStoryCache.stories;
     }
-    const out: CommunityStory[] = [];
-    try {
-      const listHtml = await this.fetchHtml('https://story.hobbyspace.org/', UA_DESKTOP);
-      const urls = [...new Set([...listHtml.matchAll(/https:\/\/story\.hobbyspace\.org\/post\/\d+\/[a-z0-9-]+\//g)].map((m) => m[0]))].slice(0, limit);
-      for (const url of urls) {
-        try {
-          const html = await this.fetchHtml(url, UA_DESKTOP);
-          const title = this.extractTitle(html);
-          // <p> 중 한글 비율 높은 문단만 → 본문
-          const ps = [...html.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map((m) =>
-            this.decodeHtmlEntities(m[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim(),
-          );
-          const body = ps
-            .filter((t) => { const ko = (t.match(/[가-힣]/g) || []).length; return ko > 20 && ko / Math.max(t.length, 1) > 0.4; })
-            .join(' ')
-            .slice(0, 900);
-          if (title && body.length >= 80 && !this.isJunk(title + body)) {
-            out.push({ title, body, url, source: '월드스토리뱅크' });
-          }
-          await new Promise((r) => setTimeout(r, 200));
-        } catch { /* 개별 글 실패 무시 */ }
-      }
-    } catch (e) {
-      this.logger.warn(`텍스트 썰 수집 실패: ${e instanceof Error ? e.message : String(e)}`);
+    const apiKey = process.env.GOOGLE_SEARCH_API_KEY;
+    const cx = process.env.GOOGLE_SEARCH_CX;
+    if (!apiKey || !cx) {
+      this.logger.warn('GOOGLE_SEARCH_API_KEY/CX 미설정 → 텍스트 썰 수집 스킵 (짤 소스만 사용)');
+      return [];
     }
+
+    // 1. 매번 랜덤 쿼리로 구글 검색 → 결과 URL 수집
+    const query = this.SEARCH_QUERIES[Math.floor(Math.random() * this.SEARCH_QUERIES.length)];
+    let resultUrls: string[] = [];
+    try {
+      const api = `https://www.googleapis.com/customsearch/v1?key=${apiKey}&cx=${cx}&q=${encodeURIComponent(query)}&num=10&lr=lang_ko`;
+      const json = JSON.parse(await this.fetchHtml(api, UA_DESKTOP));
+      resultUrls = (json.items ?? []).map((it: { link: string }) => it.link).filter(Boolean);
+      this.logger.log(`[검색] "${query}" → 결과 ${resultUrls.length}개`);
+    } catch (e) {
+      this.logger.warn(`[검색] Google Custom Search 실패: ${e instanceof Error ? e.message : String(e)}`);
+      return [];
+    }
+
+    // 2. 각 결과 페이지에서 본문 텍스트 추출 (일반 <p> 기반, 사이트 무관)
+    const out: CommunityStory[] = [];
+    for (const url of resultUrls.slice(0, limit)) {
+      try {
+        const html = await this.fetchHtml(url, UA_DESKTOP);
+        const title = this.extractTitle(html);
+        const ps = [...html.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map((m) =>
+          this.decodeHtmlEntities(m[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim(),
+        );
+        const body = ps
+          .filter((t) => { const ko = (t.match(/[가-힣]/g) || []).length; return ko > 15 && ko / Math.max(t.length, 1) > 0.4; })
+          .join('\n')
+          .slice(0, 1200);
+        const host = (() => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return '검색'; } })();
+        if (title && body.length >= 80 && !this.isJunk(title + body)) {
+          out.push({ title, body, url, source: host });
+        }
+        await new Promise((r) => setTimeout(r, 200));
+      } catch { /* 개별 페이지 실패 무시 */ }
+    }
+
     this.textStoryCache = { stories: this.shuffle(out), fetchedAt: Date.now() };
-    this.logger.log(`텍스트 썰 수집: ${out.length}개 (월드스토리뱅크)`);
+    this.logger.log(`텍스트 썰 수집: ${out.length}개 (Google 검색: "${query}")`);
     return this.textStoryCache.stories;
   }
 

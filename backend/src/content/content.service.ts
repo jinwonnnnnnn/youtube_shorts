@@ -500,7 +500,7 @@ export class ContentService {
       }),
     );
     const pool = [
-      ...realTexts.map((r) => ({ ...r, source: r.source ?? '월드스토리뱅크' })),
+      ...realTexts.map((r) => ({ ...r, source: r.source ?? '검색' })),
       ...zzalResults.filter((c): c is { text: string; sourceUrl: string; source: string } => !!c),
     ];
     if (pool.length === 0) return [];
