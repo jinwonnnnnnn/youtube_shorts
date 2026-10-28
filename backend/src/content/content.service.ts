@@ -520,9 +520,16 @@ ${list}
         messages: [{ role: 'user', content: prompt }],
       });
       const txt = res.content[0].type === 'text' ? res.content[0].text : '';
-      const m = txt.match(/\[[\s\S]*\]/);
-      if (!m) return [];
-      const picks = JSON.parse(m[0]) as { index: number; title: string; summary: string }[];
+      // 첫 '[' 부터 괄호 균형이 맞는 ']' 까지만 잘라냄 (Claude가 배열 뒤에 설명 붙여도 안전)
+      const start = txt.indexOf('[');
+      if (start < 0) return [];
+      let depth = 0, end = -1;
+      for (let i = start; i < txt.length; i++) {
+        if (txt[i] === '[') depth++;
+        else if (txt[i] === ']') { depth--; if (depth === 0) { end = i; break; } }
+      }
+      if (end < 0) return [];
+      const picks = JSON.parse(txt.slice(start, end + 1)) as { index: number; title: string; summary: string }[];
       const out = picks
         .filter((p) => pool[p.index])
         .map((p) => ({
