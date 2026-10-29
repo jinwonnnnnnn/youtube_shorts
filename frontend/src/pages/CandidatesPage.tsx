@@ -24,8 +24,8 @@ export function CandidatesPage() {
   const approveMut = useMutation({ mutationFn: (id: string) => api.candidates.approve(id), onSuccess: invalidate });
   const rejectMut = useMutation({ mutationFn: (id: string) => api.candidates.reject(id), onSuccess: invalidate });
 
-  const pendingCount = candidates.filter((c) => c.status === 'PENDING').length;
-  const approvedCount = candidates.filter((c) => c.status === 'APPROVED').length;
+  const approvedCount = candidates.filter((c) => c.status === 'APPROVED' || c.status === 'PENDING').length;
+  const rejectedCount = candidates.filter((c) => c.status === 'REJECTED').length;
 
   return (
     <div className="flex-1 overflow-auto bg-zinc-950 p-6">
@@ -34,7 +34,7 @@ export function CandidatesPage() {
           <div>
             <h1 className="text-xl font-bold text-white mb-1">콘텐츠 승인</h1>
             <p className="text-sm text-zinc-500">
-              이번 주 업로드 후보를 미리 확인하고 승인/거절하세요. 승인한 것만 자동 업로드됩니다.
+              후보는 <b className="text-green-400">기본 승인</b> 상태입니다. <b className="text-red-400">거절</b>하지 않으면 매일 17시에 자동 업로드됩니다.
             </p>
           </div>
           <button
@@ -47,8 +47,8 @@ export function CandidatesPage() {
         </div>
 
         <div className="flex gap-3 text-xs text-zinc-500 mb-4">
-          <span>승인됨 <b className="text-green-400">{approvedCount}</b></span>
-          <span>대기 <b className="text-amber-400">{pendingCount}</b></span>
+          <span>업로드 예정 <b className="text-green-400">{approvedCount}</b></span>
+          <span>거절 <b className="text-red-400">{rejectedCount}</b></span>
         </div>
 
         <div className="flex gap-2 mb-5">
@@ -111,7 +111,6 @@ function CandidateCard({
 }) {
   const [open, setOpen] = useState(false);
   const meta = STATUS_META[c.status];
-  const actionable = c.status === 'PENDING';
 
   return (
     <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
@@ -139,24 +138,27 @@ function CandidateCard({
             </pre>
           )}
         </div>
-        {actionable && (
-          <div className="flex flex-col gap-2 shrink-0">
+        <div className="flex flex-col gap-2 shrink-0">
+          {/* 승인됨(기본) → 거절 버튼만, 거절됨 → 승인(복구) 버튼만 */}
+          {(c.status === 'APPROVED' || c.status === 'PENDING') && (
+            <button
+              onClick={onReject}
+              disabled={busy}
+              className="px-4 py-1.5 rounded-lg text-sm bg-zinc-800 hover:bg-red-900 text-zinc-300 hover:text-red-300 disabled:opacity-40 transition-colors"
+            >
+              👎 거절
+            </button>
+          )}
+          {c.status === 'REJECTED' && (
             <button
               onClick={onApprove}
               disabled={busy}
               className="px-4 py-1.5 rounded-lg text-sm bg-green-700 hover:bg-green-600 text-white disabled:opacity-40 transition-colors"
             >
-              👍 승인
+              ↩ 승인 복구
             </button>
-            <button
-              onClick={onReject}
-              disabled={busy}
-              className="px-4 py-1.5 rounded-lg text-sm bg-zinc-800 hover:bg-red-900 text-zinc-400 hover:text-red-300 disabled:opacity-40 transition-colors"
-            >
-              👎 거절
-            </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );

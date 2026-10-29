@@ -48,6 +48,8 @@ export class CandidatesService {
             storyText: c.storyText,
             sourceUrl: c.sourceUrl,
             source: c.source,
+            // 기본 승인 — 사용자가 거절하지 않으면 자동 업로드 대상
+            status: 'APPROVED',
           },
         }),
       ),
