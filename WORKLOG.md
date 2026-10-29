@@ -5,6 +5,26 @@
 
 ---
 
+## 2026-10-29 — 검색(Serper/Brave) + 검색결과 짤 비전 (핵심 돌파 2)
+
+### 배경
+- Google Custom Search = 결제계정 해지/전파 지옥, 네이버 검색 API = 신규등록 막힘
+- 사용자 제안 **Serper/Brave Search API** → 둘 다 즉시 작동, 카드 불필요(무료 2500/2000)
+- 발견: "웃긴썰 모음" 검색 결과(티스토리/네이버블로그)는 **짤 수십 개를 모아놓은 페이지** → 텍스트 추출 X, 짤+비전 O
+
+### 구현
+- `searchResultUrls`: Serper → Brave → Google 순 폴백 (`SERPER_API_KEY`/`BRAVE_API_KEY`)
+- `getSearchImages`: 검색 결과 중 크롤 가능 페이지(티스토리·네이버·루리웹·클리앙·인스티즈)에서 콘텐츠 짤 추출
+  - kakaocdn/pstatic 이미지는 확장자 없이 해시로 끝남 → 호스트 기준 매칭
+- `getZzalImages`: 검색짤(큐레이션, 우선) + 직접소스 짤(DC·보배·루리웹) 병합
+- `downloadImageB64`(content): 호스트별 Referer (tistory/naver/ruliweb 추가)
+- 짤 비전 확인 8→12개, 후보 출처 라벨을 글 도메인으로
+
+### 검증
+- 로컬 E2E: 검색짤 18개 → 비전 → "호떡 반죽 실패로 탄생한 삼겹살" 실제 썰 추출 ✓
+
+---
+
 ## 2026-10-28 (6) — 텍스트 소스: 월드스토리뱅크 제거 → Google Custom Search
 
 ### 배경

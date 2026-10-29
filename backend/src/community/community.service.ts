@@ -254,25 +254,9 @@ export class CommunityService {
     if (Date.now() - this.textStoryCache.fetchedAt < this.CACHE_TTL && this.textStoryCache.stories.length > 0) {
       return this.textStoryCache.stories;
     }
-    const apiKey = process.env.GOOGLE_SEARCH_API_KEY;
-    const cx = process.env.GOOGLE_SEARCH_CX;
-    if (!apiKey || !cx) {
-      this.logger.warn('GOOGLE_SEARCH_API_KEY/CX 미설정 → 텍스트 썰 수집 스킵 (짤 소스만 사용)');
-      return [];
-    }
-
-    // 1. 매번 랜덤 쿼리로 구글 검색 → 결과 URL 수집
     const query = this.SEARCH_QUERIES[Math.floor(Math.random() * this.SEARCH_QUERIES.length)];
-    let resultUrls: string[] = [];
-    try {
-      const api = `https://www.googleapis.com/customsearch/v1?key=${apiKey}&cx=${cx}&q=${encodeURIComponent(query)}&num=10&lr=lang_ko`;
-      const json = JSON.parse(await this.fetchHtml(api, UA_DESKTOP));
-      resultUrls = (json.items ?? []).map((it: { link: string }) => it.link).filter(Boolean);
-      this.logger.log(`[검색] "${query}" → 결과 ${resultUrls.length}개`);
-    } catch (e) {
-      this.logger.warn(`[검색] Google Custom Search 실패: ${e instanceof Error ? e.message : String(e)}`);
-      return [];
-    }
+    const resultUrls = await this.searchResultUrls(query);
+    if (resultUrls.length === 0) return [];
 
     // 2. 각 결과 페이지에서 본문 텍스트 추출 (일반 <p> 기반, 사이트 무관)
     const out: CommunityStory[] = [];
@@ -302,6 +286,108 @@ export class CommunityService {
 
   private isJunk(s: string): boolean {
     return /(대통령|김건희|윤석열|이재명|국민의힘|민주당|구속|검찰|선거|국회의원|속보|코인|주식|부동산|야동|섹스|음란|포르노)/.test(s);
+  }
+
+  // 검색 API 통합 — Serper → Brave → Google Custom Search 순으로 시도
+  private async searchResultUrls(query: string): Promise<string[]> {
+    if (process.env.SERPER_API_KEY) {
+      try {
+        const urls = await this.serperSearch(query, process.env.SERPER_API_KEY);
+        if (urls.length) { this.logger.log(`[검색:Serper] "${query}" → ${urls.length}개`); return urls; }
+      } catch (e) { this.logger.warn(`[검색:Serper] ${e instanceof Error ? e.message : e}`); }
+    }
+    if (process.env.BRAVE_API_KEY) {
+      try {
+        const urls = await this.braveSearch(query, process.env.BRAVE_API_KEY);
+        if (urls.length) { this.logger.log(`[검색:Brave] "${query}" → ${urls.length}개`); return urls; }
+      } catch (e) { this.logger.warn(`[검색:Brave] ${e instanceof Error ? e.message : e}`); }
+    }
+    if (process.env.GOOGLE_SEARCH_API_KEY && process.env.GOOGLE_SEARCH_CX) {
+      try {
+        const api = `https://www.googleapis.com/customsearch/v1?key=${process.env.GOOGLE_SEARCH_API_KEY}&cx=${process.env.GOOGLE_SEARCH_CX}&q=${encodeURIComponent(query)}&num=10&lr=lang_ko`;
+        const json = JSON.parse(await this.fetchHtml(api, UA_DESKTOP));
+        const urls = (json.items ?? []).map((it: { link: string }) => it.link).filter(Boolean);
+        if (urls.length) { this.logger.log(`[검색:Google] "${query}" → ${urls.length}개`); return urls; }
+      } catch (e) { this.logger.warn(`[검색:Google] ${e instanceof Error ? e.message : e}`); }
+    }
+    this.logger.warn('검색 API 미설정/실패');
+    return [];
+  }
+
+  // Brave Search API → 결과 URL
+  private braveSearch(query: string, apiKey: string): Promise<string[]> {
+    const path = `/res/v1/web/search?q=${encodeURIComponent(query)}&country=kr&search_lang=ko&count=10`;
+    return new Promise((resolve, reject) => {
+      const req = https.request(
+        { hostname: 'api.search.brave.com', path, method: 'GET',
+          headers: { 'X-Subscription-Token': apiKey, 'Accept': 'application/json' }, timeout: 15000 },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (d: Buffer) => chunks.push(d));
+          res.on('end', () => {
+            try {
+              const json = JSON.parse(Buffer.concat(chunks).toString());
+              if (res.statusCode !== 200) return reject(new Error(`Brave ${res.statusCode}`));
+              resolve((json.web?.results ?? []).map((r: { url: string }) => r.url).filter(Boolean));
+            } catch (e) { reject(e); }
+          });
+        },
+      );
+      req.on('timeout', () => { req.destroy(); reject(new Error('Brave timeout')); });
+      req.on('error', reject);
+      req.end();
+    });
+  }
+
+  // 검색 결과 "웃긴썰 모음" 페이지들에서 짤 이미지 추출 (한 페이지에 수십 개 썰 짤)
+  async getSearchImages(maxImages = 18): Promise<{ imageUrl: string; postUrl: string }[]> {
+    const query = this.SEARCH_QUERIES[Math.floor(Math.random() * this.SEARCH_QUERIES.length)];
+    const urls = await this.searchResultUrls(query);
+    // 크롤 가능한 블로그/커뮤 페이지만 (유튜브·핀터레스트 등 제외)
+    const pages = urls.filter((u) => /tistory\.com|blog\.naver\.com|ruliweb\.com|clien\.net|instiz\.net/.test(u)).slice(0, 4);
+    const out: { imageUrl: string; postUrl: string }[] = [];
+    for (const pageUrl of pages) {
+      try {
+        const html = await this.fetchHtml(pageUrl, UA_DESKTOP);
+        // 콘텐츠 CDN 이미지 (kakaocdn/pstatic 등은 확장자 없이 해시로 끝나므로 호스트 기준)
+        const imgs = [...html.matchAll(/<img[^>]+(?:data-url|data-src|data-lazy-src|src)="(https?:\/\/[^"]+)"/gi)]
+          .map((m) => m[1])
+          .filter((u) => /(kakaocdn|daumcdn|pstatic|img\d?\.ruliweb|dcinside)/.test(u)
+            && !/(icon|profile|emoticon|banner|logo|button|thumb_|\/img\/20\d\d\/icon|\.svg)/i.test(u));
+        for (const imageUrl of [...new Set(imgs)].slice(0, 8)) out.push({ imageUrl, postUrl: pageUrl });
+        await new Promise((r) => setTimeout(r, 200));
+      } catch { /* 개별 페이지 실패 무시 */ }
+    }
+    this.logger.log(`[검색짤] "${query}" → ${pages.length}개 페이지에서 짤 ${out.length}개`);
+    return this.shuffle(out).slice(0, maxImages);
+  }
+
+  // Serper(serper.dev) 구글 검색 → organic 결과 URL
+  private serperSearch(query: string, apiKey: string): Promise<string[]> {
+    const payload = JSON.stringify({ q: query, gl: 'kr', hl: 'ko', num: 10 });
+    return new Promise((resolve, reject) => {
+      const req = https.request(
+        {
+          hostname: 'google.serper.dev', path: '/search', method: 'POST',
+          headers: { 'X-API-KEY': apiKey, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) },
+          timeout: 15000,
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (d: Buffer) => chunks.push(d));
+          res.on('end', () => {
+            try {
+              const json = JSON.parse(Buffer.concat(chunks).toString());
+              if (res.statusCode !== 200) return reject(new Error(`Serper ${res.statusCode}: ${json?.message ?? ''}`));
+              resolve((json.organic ?? []).map((o: { link: string }) => o.link).filter(Boolean));
+            } catch (e) { reject(e); }
+          });
+        },
+      );
+      req.on('timeout', () => { req.destroy(); reject(new Error('Serper timeout')); });
+      req.on('error', reject);
+      req.write(payload); req.end();
+    });
   }
 
   // ─── 짤(이미지) 수집 — 커뮤니티는 재밌는 썰을 스크린샷 이미지로 많이 올림 ──────
@@ -359,10 +445,12 @@ export class CommunityService {
         return out;
       }),
     );
-    // 소스 교차로 섞어 다양성 확보
-    const merged = this.shuffle(perSourceResults.flat());
+    // 검색("웃긴썰 모음")으로 찾은 큐레이션 페이지의 짤도 합침 (품질 높은 소스)
+    const searchImages = await this.getSearchImages().catch(() => []);
+    // 검색짤을 앞쪽에 (우선 비전 처리), 직접소스 짤을 뒤에
+    const merged = [...searchImages, ...this.shuffle(perSourceResults.flat())];
     this.zzalCache = { images: merged, fetchedAt: Date.now() };
-    this.logger.log(`짤 이미지 수집: 총 ${merged.length}개 (${this.ZZAL_SOURCES.map((s) => s.name).join(', ')})`);
+    this.logger.log(`짤 이미지 수집: 총 ${merged.length}개 (검색 ${searchImages.length} + 직접소스 ${merged.length - searchImages.length})`);
     return merged;
   }
 

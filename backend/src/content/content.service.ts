@@ -395,7 +395,12 @@ export class ContentService {
 
   // 이미지 URL → base64 다운로드 (커뮤니티 CDN은 Referer 필요 — 호스트별 설정)
   private downloadImageB64(url: string): Promise<string> {
-    const referer = /dcinside/.test(url) ? 'https://m.dcinside.com/' : 'https://www.bobaedream.co.kr/';
+    const referer = /dcinside/.test(url) ? 'https://m.dcinside.com/'
+      : /bobaedream/.test(url) ? 'https://www.bobaedream.co.kr/'
+      : /kakaocdn|tistory|daumcdn/.test(url) ? 'https://tistory.com/'
+      : /pstatic|naver/.test(url) ? 'https://blog.naver.com/'
+      : /ruliweb/.test(url) ? 'https://bbs.ruliweb.com/'
+      : '';
     return new Promise((resolve, reject) => {
       https.get(url, { headers: { 'Referer': referer, 'User-Agent': 'Mozilla/5.0' } }, (res) => {
         if (res.statusCode !== 200) { res.resume(); return reject(new Error(`img ${res.statusCode}`)); }
@@ -452,7 +457,7 @@ export class ContentService {
   ): Promise<{ text: string; sourceUrl: string } | null> {
     // 1. 텍스트 썰(사이트)은 그대로 + 짤은 비전으로 읽어 후보에 합침 (병렬)
     const zzalResults = await Promise.all(
-      images.slice(0, 8).map(async (img) => {
+      images.slice(0, 12).map(async (img) => {
         const text = await this.readZzal(img.imageUrl);
         return text ? { text, sourceUrl: img.postUrl } : null;
       }),
@@ -492,11 +497,12 @@ export class ContentService {
     images: { imageUrl: string; postUrl: string }[],
     topN = 7,
   ): Promise<{ title: string; summary: string; storyText: string; sourceUrl: string; source: string }[]> {
-    // 짤 비전 추출 합치기
+    // 짤 비전 추출 합치기 (출처는 글 URL의 도메인)
+    const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^(www|m)\./, ''); } catch { return '커뮤니티 짤'; } };
     const zzalResults = await Promise.all(
-      images.slice(0, 8).map(async (img) => {
+      images.slice(0, 12).map(async (img) => {
         const text = await this.readZzal(img.imageUrl);
-        return text ? { text, sourceUrl: img.postUrl, source: 'DC/보배/루리웹 짤' } : null;
+        return text ? { text, sourceUrl: img.postUrl, source: hostOf(img.postUrl) } : null;
       }),
     );
     const pool = [
