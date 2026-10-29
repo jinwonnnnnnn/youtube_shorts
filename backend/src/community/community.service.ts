@@ -288,19 +288,19 @@ export class CommunityService {
     return /(대통령|김건희|윤석열|이재명|국민의힘|민주당|구속|검찰|선거|국회의원|속보|코인|주식|부동산|야동|섹스|음란|포르노)/.test(s);
   }
 
-  // 검색 API 통합 — Serper → Brave → Google Custom Search 순으로 시도
+  // 검색 API 통합 — Brave → Serper → Google Custom Search 순으로 시도
   private async searchResultUrls(query: string): Promise<string[]> {
-    if (process.env.SERPER_API_KEY) {
-      try {
-        const urls = await this.serperSearch(query, process.env.SERPER_API_KEY);
-        if (urls.length) { this.logger.log(`[검색:Serper] "${query}" → ${urls.length}개`); return urls; }
-      } catch (e) { this.logger.warn(`[검색:Serper] ${e instanceof Error ? e.message : e}`); }
-    }
     if (process.env.BRAVE_API_KEY) {
       try {
         const urls = await this.braveSearch(query, process.env.BRAVE_API_KEY);
         if (urls.length) { this.logger.log(`[검색:Brave] "${query}" → ${urls.length}개`); return urls; }
       } catch (e) { this.logger.warn(`[검색:Brave] ${e instanceof Error ? e.message : e}`); }
+    }
+    if (process.env.SERPER_API_KEY) {
+      try {
+        const urls = await this.serperSearch(query, process.env.SERPER_API_KEY);
+        if (urls.length) { this.logger.log(`[검색:Serper] "${query}" → ${urls.length}개`); return urls; }
+      } catch (e) { this.logger.warn(`[검색:Serper] ${e instanceof Error ? e.message : e}`); }
     }
     if (process.env.GOOGLE_SEARCH_API_KEY && process.env.GOOGLE_SEARCH_CX) {
       try {
