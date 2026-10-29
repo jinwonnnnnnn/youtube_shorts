@@ -30,6 +30,12 @@ export class CandidatesController {
     return this.candidates.setStatus(id, 'REJECTED');
   }
 
+  // 업로드 안 된 후보 전부 삭제
+  @Delete()
+  clear() {
+    return this.candidates.clearPending();
+  }
+
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.candidates.delete(id);

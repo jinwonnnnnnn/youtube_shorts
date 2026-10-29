@@ -244,11 +244,17 @@ export class CommunityService {
   private textStoryCache: { stories: CommunityStory[]; fetchedAt: number } = { stories: [], fetchedAt: 0 };
 
   private readonly SEARCH_QUERIES = [
-    '웃긴 썰 모음 레전드',
-    '개웃긴 썰 ㅋㅋ 실화',
-    '황당한 경험담 썰 모음',
-    '직장 알바 웃긴 썰',
+    '웃긴 썰 모음', '개웃긴 썰 ㅋㅋ', '황당한 경험담 썰', '직장 알바 웃긴 썰',
+    '학교 웃긴 썰 모음', '편의점 알바 썰', '군대 웃긴 썰', '소개팅 썰 ㅋㅋ',
+    '택시 기사 썰', '웃긴 카톡 썰', '손님 진상 썰 모음', '친구 웃긴 썰',
+    '지하철 썰 ㅋㅋ', '식당 알바 썰', '회사 웃긴 일화', '웃긴 실화 썰 모음',
   ];
+
+  // 다양성·신선도 위해 최근 결과 우선 + 매번 다른 쿼리 2개를 랜덤 조합
+  private pickQueries(n = 2): string[] {
+    const shuffled = this.shuffle([...this.SEARCH_QUERIES]);
+    return shuffled.slice(0, n);
+  }
 
   async getTextStories(limit = 12): Promise<CommunityStory[]> {
     if (Date.now() - this.textStoryCache.fetchedAt < this.CACHE_TTL && this.textStoryCache.stories.length > 0) {
@@ -339,26 +345,31 @@ export class CommunityService {
     });
   }
 
-  // 검색 결과 "웃긴썰 모음" 페이지들에서 짤 이미지 추출 (한 페이지에 수십 개 썰 짤)
-  async getSearchImages(maxImages = 18): Promise<{ imageUrl: string; postUrl: string }[]> {
-    const query = this.SEARCH_QUERIES[Math.floor(Math.random() * this.SEARCH_QUERIES.length)];
-    const urls = await this.searchResultUrls(query);
-    // 크롤 가능한 블로그/커뮤 페이지만 (유튜브·핀터레스트 등 제외)
-    const pages = urls.filter((u) => /tistory\.com|blog\.naver\.com|ruliweb\.com|clien\.net|instiz\.net/.test(u)).slice(0, 4);
+  // 검색 결과 "웃긴썰 모음" 페이지들에서 짤 이미지 추출 (매번 다른 쿼리 2개 → 다양성)
+  async getSearchImages(maxImages = 20): Promise<{ imageUrl: string; postUrl: string }[]> {
+    const queries = this.pickQueries(2);
     const out: { imageUrl: string; postUrl: string }[] = [];
-    for (const pageUrl of pages) {
-      try {
-        const html = await this.fetchHtml(pageUrl, UA_DESKTOP);
-        // 콘텐츠 CDN 이미지 (kakaocdn/pstatic 등은 확장자 없이 해시로 끝나므로 호스트 기준)
-        const imgs = [...html.matchAll(/<img[^>]+(?:data-url|data-src|data-lazy-src|src)="(https?:\/\/[^"]+)"/gi)]
-          .map((m) => m[1])
-          .filter((u) => /(kakaocdn|daumcdn|pstatic|img\d?\.ruliweb|dcinside)/.test(u)
-            && !/(icon|profile|emoticon|banner|logo|button|thumb_|\/img\/20\d\d\/icon|\.svg)/i.test(u));
-        for (const imageUrl of [...new Set(imgs)].slice(0, 8)) out.push({ imageUrl, postUrl: pageUrl });
-        await new Promise((r) => setTimeout(r, 200));
-      } catch { /* 개별 페이지 실패 무시 */ }
+    const seenPages = new Set<string>();
+    for (const query of queries) {
+      const urls = await this.searchResultUrls(query);
+      // 크롤 가능한 블로그/커뮤 페이지만 (유튜브·핀터레스트 등 제외), 중복 페이지 제외
+      const pages = urls
+        .filter((u) => /tistory\.com|blog\.naver\.com|ruliweb\.com|clien\.net|instiz\.net/.test(u) && !seenPages.has(u))
+        .slice(0, 3);
+      for (const pageUrl of pages) {
+        seenPages.add(pageUrl);
+        try {
+          const html = await this.fetchHtml(pageUrl, UA_DESKTOP);
+          const imgs = [...html.matchAll(/<img[^>]+(?:data-url|data-src|data-lazy-src|src)="(https?:\/\/[^"]+)"/gi)]
+            .map((m) => m[1])
+            .filter((u) => /(kakaocdn|daumcdn|pstatic|img\d?\.ruliweb|dcinside)/.test(u)
+              && !/(icon|profile|emoticon|banner|logo|button|thumb_|\/img\/20\d\d\/icon|\.svg)/i.test(u));
+          for (const imageUrl of [...new Set(imgs)].slice(0, 8)) out.push({ imageUrl, postUrl: pageUrl });
+          await new Promise((r) => setTimeout(r, 200));
+        } catch { /* 개별 페이지 실패 무시 */ }
+      }
     }
-    this.logger.log(`[검색짤] "${query}" → ${pages.length}개 페이지에서 짤 ${out.length}개`);
+    this.logger.log(`[검색짤] [${queries.join(', ')}] → 짤 ${out.length}개`);
     return this.shuffle(out).slice(0, maxImages);
   }
 

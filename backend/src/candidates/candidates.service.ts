@@ -75,6 +75,13 @@ export class CandidatesService {
     await this.prisma.storyCandidate.delete({ where: { id } });
   }
 
+  // 아직 업로드 안 된 후보(USED 제외) 전부 삭제
+  async clearPending(): Promise<{ deleted: number }> {
+    const r = await this.prisma.storyCandidate.deleteMany({ where: { status: { not: 'USED' } } });
+    this.logger.log(`후보 ${r.count}개 삭제(클리어)`);
+    return { deleted: r.count };
+  }
+
   // 승인된 후보 중 가장 오래된 것 1개 꺼내 USED로 마킹 (스케줄러가 사용)
   async takeNextApproved(): Promise<StoryCandidate | null> {
     const next = await this.prisma.storyCandidate.findFirst({

@@ -23,6 +23,7 @@ export function CandidatesPage() {
   const genMut = useMutation({ mutationFn: () => api.candidates.generate(7), onSuccess: invalidate });
   const approveMut = useMutation({ mutationFn: (id: string) => api.candidates.approve(id), onSuccess: invalidate });
   const rejectMut = useMutation({ mutationFn: (id: string) => api.candidates.reject(id), onSuccess: invalidate });
+  const clearMut = useMutation({ mutationFn: () => api.candidates.clear(), onSuccess: invalidate });
 
   const approvedCount = candidates.filter((c) => c.status === 'APPROVED' || c.status === 'PENDING').length;
   const rejectedCount = candidates.filter((c) => c.status === 'REJECTED').length;
@@ -37,13 +38,22 @@ export function CandidatesPage() {
               후보는 <b className="text-green-400">기본 승인</b> 상태입니다. <b className="text-red-400">거절</b>하지 않으면 매일 17시에 자동 업로드됩니다.
             </p>
           </div>
-          <button
-            onClick={() => genMut.mutate()}
-            disabled={genMut.isPending}
-            className="px-4 py-2 rounded-lg text-sm bg-violet-600 hover:bg-violet-500 text-white disabled:opacity-40 transition-colors"
-          >
-            {genMut.isPending ? '뽑는 중...' : '＋ 새 후보 뽑기'}
-          </button>
+          <div className="flex gap-2">
+            <button
+              onClick={() => { if (confirm('업로드 안 된 후보를 모두 삭제할까요?')) clearMut.mutate(); }}
+              disabled={clearMut.isPending}
+              className="px-3 py-2 rounded-lg text-sm bg-zinc-800 hover:bg-red-900 text-zinc-400 hover:text-red-300 disabled:opacity-40 transition-colors"
+            >
+              {clearMut.isPending ? '비우는 중...' : '🗑 전체 비우기'}
+            </button>
+            <button
+              onClick={() => genMut.mutate()}
+              disabled={genMut.isPending}
+              className="px-4 py-2 rounded-lg text-sm bg-violet-600 hover:bg-violet-500 text-white disabled:opacity-40 transition-colors"
+            >
+              {genMut.isPending ? '뽑는 중...' : '＋ 새 후보 뽑기'}
+            </button>
+          </div>
         </div>
 
         <div className="flex gap-3 text-xs text-zinc-500 mb-4">

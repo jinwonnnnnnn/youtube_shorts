@@ -12,6 +12,7 @@ export const api = {
     approve: (id: string) => client.patch(`/candidates/${id}/approve`).then((r) => r.data),
     reject: (id: string) => client.patch(`/candidates/${id}/reject`).then((r) => r.data),
     delete: (id: string) => client.delete(`/candidates/${id}`).then((r) => r.data),
+    clear: () => client.delete('/candidates').then((r) => r.data),
   },
   uploads: {
     list: (skip = 0, take = 20) =>
