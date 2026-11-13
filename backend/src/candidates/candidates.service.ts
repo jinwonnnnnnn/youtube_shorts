@@ -93,7 +93,13 @@ export class CandidatesService {
       this.logger.log(`[중복방지] 이미 쓴 텍스트 썰 ${textStories.length - freshTexts.length}개 제외`);
     }
     const realTexts = freshTexts.map((s) => ({ text: `${s.title}. ${s.body}`, sourceUrl: s.url, source: s.source }));
-    const picked = await this.content.collectStoryCandidates(realTexts, zzalImages, topN);
+    // 의미상 중복 방지: 업로드된 영상 + 사용/대기 후보 제목을 선별 프롬프트에 전달
+    const [titledUploads, titledCands] = await Promise.all([
+      this.prisma.upload.findMany({ where: { status: 'PUBLISHED' }, orderBy: { createdAt: 'desc' }, take: 60, select: { title: true } }),
+      this.prisma.storyCandidate.findMany({ where: { status: { in: ['USED', 'APPROVED', 'PENDING'] } }, orderBy: { createdAt: 'desc' }, take: 60, select: { title: true } }),
+    ]);
+    const usedTitles = [...new Set([...titledUploads, ...titledCands].map((x) => x.title).filter(Boolean))];
+    const picked = await this.content.collectStoryCandidates(realTexts, zzalImages, topN, usedTitles);
     // 본문 키로 기존 후보(사용·대기·거절 포함)·이번 배치 내 중복 제거
     const seen = new Set(used.keys);
     const candidates = picked.filter((c) => {

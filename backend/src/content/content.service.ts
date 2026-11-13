@@ -515,6 +515,7 @@ export class ContentService {
     realTexts: { text: string; sourceUrl: string; source?: string }[],
     images: { imageUrl: string; postUrl: string }[],
     topN = 7,
+    usedTitles: string[] = [], // 이미 업로드·큐에 있는 썰 제목 — 같은 이야기(다른 출처·다른 문장) 재선별 방지
   ): Promise<{ title: string; summary: string; storyText: string; sourceUrl: string; source: string }[]> {
     // 짤 비전 추출 합치기 (출처는 글 URL의 도메인)
     const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^(www|m)\./, ''); } catch { return '커뮤니티 짤'; } };
@@ -537,7 +538,10 @@ export class ContentService {
 ${WINNING_FORMULA}
 
 판단 기준(위 공식 우선, 아래 중 하나라도 강하면 선택): 웃김 / 반전·소름 / 감동·뭉클 / 의외의 사실 — "끝까지 보게 되는" 썰.
-오직 광고·정치·맛집홍보·단순정보 나열만 제외. 제목은 위 공식을 따라 지을 것.
+오직 광고·정치·맛집홍보·단순정보 나열만 제외. 제목은 위 공식을 따라 지을 것.${usedTitles.length > 0 ? `
+
+⛔ 아래는 이미 업로드했거나 업로드 대기 중인 썰입니다. **같은 이야기(같은 인물·같은 사건)면 출처·문장·제목이 달라도 절대 고르지 마세요.**
+${usedTitles.slice(0, 80).map((t) => `- ${t}`).join('\n')}` : ''}
 
 ${list}
 
