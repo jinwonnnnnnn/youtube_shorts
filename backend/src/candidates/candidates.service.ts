@@ -15,15 +15,15 @@ export class CandidatesService {
     private readonly community: CommunityService,
   ) {}
 
-  // 주간 후보 자동 생성 — 매주 월 05:00 KST (일 20:00 UTC). 대기 후보 3개 미만일 때만.
-  @Cron('0 20 * * 0', { timeZone: 'UTC' })
+  // 후보 자동 보충 — 매일 05:00 KST (20:00 UTC). 승인 대기(APPROVED) 후보 4개 미만일 때만 10개 생성.
+  @Cron('0 20 * * *', { timeZone: 'UTC' })
   async weeklyGenerate() {
-    const pending = await this.prisma.storyCandidate.count({ where: { status: 'PENDING' } });
-    if (pending >= 3) {
-      this.logger.log(`주간 후보 생성 스킵 (대기 ${pending}개)`);
+    const approved = await this.prisma.storyCandidate.count({ where: { status: 'APPROVED' } });
+    if (approved >= 4) {
+      this.logger.log(`후보 보충 스킵 (승인 대기 ${approved}개)`);
       return;
     }
-    await this.generate(7).catch((e) => this.logger.warn(`주간 후보 생성 실패: ${e.message}`));
+    await this.generate(10).catch((e) => this.logger.warn(`후보 보충 실패: ${e.message}`));
   }
 
   // 실제 썰 소스에서 후보 N개를 뽑아 PENDING으로 저장
@@ -98,5 +98,20 @@ export class CandidatesService {
 
   async countApproved(): Promise<number> {
     return this.prisma.storyCandidate.count({ where: { status: 'APPROVED' } });
+  }
+
+  // 모음 모드용 — 승인된 후보 중 오래된 순 N개를 꺼내 USED로 마킹
+  async takeNextApprovedBatch(n: number): Promise<StoryCandidate[]> {
+    const picks = await this.prisma.storyCandidate.findMany({
+      where: { status: 'APPROVED' },
+      orderBy: { createdAt: 'asc' },
+      take: n,
+    });
+    if (picks.length === 0) return [];
+    await this.prisma.storyCandidate.updateMany({
+      where: { id: { in: picks.map((p) => p.id) } },
+      data: { status: 'USED', usedAt: new Date() },
+    });
+    return picks;
   }
 }

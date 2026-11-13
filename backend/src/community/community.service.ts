@@ -248,6 +248,8 @@ export class CommunityService {
     '학교 웃긴 썰 모음', '편의점 알바 썰', '군대 웃긴 썰', '소개팅 썰 ㅋㅋ',
     '택시 기사 썰', '웃긴 카톡 썰', '손님 진상 썰 모음', '친구 웃긴 썰',
     '지하철 썰 ㅋㅋ', '식당 알바 썰', '회사 웃긴 일화', '웃긴 실화 썰 모음',
+    '소름돋는 썰 모음', '반전 있는 썰 모음', '감동 실화 썰', '뭉클한 이야기 썰',
+    '의외의 사실 모음', '알고보니 반전 썰', '미담 썰 모음', '전설의 썰 레전드',
   ];
 
   // 다양성·신선도 위해 최근 결과 우선 + 매번 다른 쿼리 2개를 랜덤 조합
@@ -262,7 +264,6 @@ export class CommunityService {
     }
     const query = this.SEARCH_QUERIES[Math.floor(Math.random() * this.SEARCH_QUERIES.length)];
     const resultUrls = await this.searchResultUrls(query);
-    if (resultUrls.length === 0) return [];
 
     // 2. 각 결과 페이지에서 본문 텍스트 추출 (일반 <p> 기반, 사이트 무관)
     const out: CommunityStory[] = [];
@@ -285,9 +286,40 @@ export class CommunityService {
       } catch { /* 개별 페이지 실패 무시 */ }
     }
 
-    this.textStoryCache = { stories: this.shuffle(out), fetchedAt: Date.now() };
-    this.logger.log(`텍스트 썰 수집: ${out.length}개 (Google 검색: "${query}")`);
-    return this.textStoryCache.stories;
+    // 월드스토리뱅크(hobbyspace) 텍스트 썰 병합 — 검색 결과가 적을 때 보완
+    const hobby = await this.getHobbyspaceStories(Math.min(limit, 8)).catch(() => [] as CommunityStory[]);
+    const merged = this.shuffle([...out, ...hobby]);
+    this.textStoryCache = { stories: merged, fetchedAt: Date.now() };
+    this.logger.log(`텍스트 썰 수집: ${merged.length}개 (검색 "${query}" ${out.length} + 월드스토리뱅크 ${hobby.length})`);
+    return merged;
+  }
+
+  private async getHobbyspaceStories(limit = 8): Promise<CommunityStory[]> {
+    const out: CommunityStory[] = [];
+    try {
+      const listHtml = await this.fetchHtml('https://story.hobbyspace.org/', UA_DESKTOP);
+      const urls = [...new Set([...listHtml.matchAll(/https:\/\/story\.hobbyspace\.org\/post\/\d+\/[a-z0-9-]+\//g)].map((m) => m[0]))].slice(0, limit);
+      for (const url of urls) {
+        try {
+          const html = await this.fetchHtml(url, UA_DESKTOP);
+          const title = this.extractTitle(html);
+          const ps = [...html.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map((m) =>
+            this.decodeHtmlEntities(m[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim(),
+          );
+          const body = ps
+            .filter((t) => { const ko = (t.match(/[가-힣]/g) || []).length; return ko > 20 && ko / Math.max(t.length, 1) > 0.4; })
+            .join(' ')
+            .slice(0, 900);
+          if (title && body.length >= 80 && !this.isJunk(title + body)) {
+            out.push({ title, body, url, source: '월드스토리뱅크' });
+          }
+          await new Promise((r) => setTimeout(r, 200));
+        } catch { /* skip */ }
+      }
+    } catch (e) {
+      this.logger.warn(`월드스토리뱅크 수집 실패: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return out;
   }
 
   private isJunk(s: string): boolean {

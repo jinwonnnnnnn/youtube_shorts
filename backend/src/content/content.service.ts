@@ -369,6 +369,12 @@ export const CATEGORIES: CategoryConfig[] = [
 // 일반 카테고리 순환용 (Funny Stories 제외)
 export const ROTATING_CATEGORIES = CATEGORIES.filter((c) => c.name !== 'Funny Stories');
 
+// 채널 실데이터 기반 "조회수 터지는 공식" — 후보 선별·제목 생성 프롬프트에 공통 주입
+const WINNING_FORMULA = `[조회수 터지는 공식 — 실제 데이터 검증됨]
+- 잘 되는 유형(1000뷰+): ①유명인/권위자 등장 + 예상 밖 반전("강호동이 벌벌 떨던 사람", "교수님 질문 반전") ②집단/직군 + 경고형 수식어("함부로 건드리면 안 되는 운동선수들", "절대 건드리면 안 되는 ~") ③황당한 일상 + ㅋㅋ("자동문을 손으로 열려던 두 남자")
+- 반드시 "단일 강력한 썰 하나". 여러 썰 나열·모음·모호한 니치 소재는 조회수 폭망(3~6뷰).
+- 제목: 궁금증/반전 암시, 유명인·직함·집단명사 활용, "레전드/ㅋㅋ/반전" 키워드 효과적. 30자 이내.`;
+
 export interface GeneratedContent {
   title: string;
   description: string;
@@ -476,7 +482,7 @@ export class ContentService {
       const res = await this.client.messages.create({
         model: 'claude-haiku-4-5-20251001',
         max_tokens: 10,
-        messages: [{ role: 'user', content: `다음 커뮤니티 글 중 유튜브 쇼츠 "웃긴썰"로 가장 적합한(제일 웃기고 반전/임팩트 있고 짧게 각색 가능한) 것의 번호만 답해. 다 재미없으면 -1.\n\n${list}\n\n번호만:` }],
+        messages: [{ role: 'user', content: `${WINNING_FORMULA}\n\n위 공식 기준으로 다음 커뮤니티 글 중 유튜브 쇼츠 조회수가 가장 잘 나올 것의 번호만 답해. (웃김/반전·소름/감동/의외로 "끝까지 보게 되는" 것, 유명인·집단·반전 구조 우선) 광고·정치·단순정보성만 배제. 다 별로면 -1.\n\n${list}\n\n번호만:` }],
       });
       const txt = res.content[0].type === 'text' ? res.content[0].text : '';
       const idx = parseInt((txt.match(/-?\d+/) || ['0'])[0], 10);
@@ -513,7 +519,12 @@ export class ContentService {
 
     // Claude로 가장 웃긴 topN개 선별 + 각 제목/요약 생성 (한 번의 호출)
     const list = pool.map((c, i) => `[${i}] ${c.text.slice(0, 260)}`).join('\n\n');
-    const prompt = `다음은 커뮤니티 실제 썰 ${pool.length}개입니다. 유튜브 쇼츠 "웃긴썰"로 가장 적합한(웃기고 반전/임팩트 있는) 것 최대 ${topN}개를 골라주세요. 감동·정보·맛집·광고·정치 글은 제외.
+    const prompt = `다음은 커뮤니티 실제 썰 ${pool.length}개입니다. 유튜브 쇼츠로 조회수가 잘 나올 것 최대 ${topN}개를 골라주세요.
+
+${WINNING_FORMULA}
+
+판단 기준(위 공식 우선, 아래 중 하나라도 강하면 선택): 웃김 / 반전·소름 / 감동·뭉클 / 의외의 사실 — "끝까지 보게 되는" 썰.
+오직 광고·정치·맛집홍보·단순정보 나열만 제외. 제목은 위 공식을 따라 지을 것.
 
 ${list}
 
@@ -556,6 +567,63 @@ ${list}
   // 승인된 후보의 썰 텍스트 → 영상 콘텐츠 (공개 메서드)
   async generateFromApprovedStory(storyText: string, sourceUrl: string, recentTitles: string[] = []): Promise<GeneratedContent> {
     return this.generateFromRealStory(storyText, sourceUrl, recentTitles);
+  }
+
+  // 모음 모드 — 승인 후보 여러 개를 하나의 "썰 모음" 나레이션으로 엮음 (내용 각색 금지)
+  async generateCompilationStory(stories: { text: string; sourceUrl?: string }[], recentTitles: string[] = []): Promise<GeneratedContent> {
+    const n = stories.length;
+    const storyBlocks = stories.map((s, i) => `=== 썰 ${i + 1} ===\n${s.text}`).join('\n\n');
+    const avoid = recentTitles.length > 0
+      ? `\n(최근 업로드와 소재 겹치면 안 됨: ${recentTitles.slice(0, 8).join(' / ')})`
+      : '';
+    const prompt = `다음은 실제 커뮤니티에서 인기였던 짧은 썰 ${n}개입니다 (일부 OCR 오타 있을 수 있음).
+이걸 하나의 유튜브 쇼츠 "웃긴 썰 모음" 영상 나레이션으로 엮으세요.
+
+${storyBlocks}
+
+규칙:
+1. 각 썰의 내용·반전·웃음 포인트를 **바꾸지 말 것**. 지어내기·과장 금지, OCR 오타만 교정.
+2. 구성: 짧은 인트로("오늘 커뮤니티 레전드 썰 ${n}개 모아왔어 ㅋㅋ") → 썰 하나씩 번호로 구분해서 읽기.
+3. 각 썰 시작에 "첫 번째" / "두 번째" / "세 번째"처럼 **구분 멘트**를 넣어 전환을 분명히.
+4. 각 썰은 12~18초 분량으로 핵심만 간결하게. 전체 50~60초.
+5. 구어체, 친구한테 카톡으로 썰 푸는 말투. 마지막에 "어떤 썰이 제일 웃겼어? 댓글 ㄱㄱ".
+6. 제목: 30자 이내, "레전드 썰 모음 ㅋㅋ"류 궁금증 유발, #Shorts 미포함.${avoid}
+
+⚠️ script는 자막으로 표시 — 단어 사이 공백 필수.
+
+JSON만 응답:
+{
+  "title": "30자 이내 제목 (예: 커뮤니티 레전드 썰 ${n}개 모음 ㅋㅋ)",
+  "description": "영상 설명 (200~400자, 해시태그 7개+, #Shorts #쇼츠 #웃긴썰 #썰모음 #실화 필수)",
+  "script": "50~60초 나레이션 (인트로 + 번호로 구분된 썰 ${n}개, 구어체, 한국어 띄어쓰기)",
+  "tags": ["웃긴썰","썰모음","공감썰","실화","레전드","Shorts","쇼츠"]
+}`;
+    const message = await this.client.messages.create({
+      model: 'claude-opus-4-8', max_tokens: 2200,
+      messages: [{ role: 'user', content: prompt }],
+    });
+    const text = message.content[0].type === 'text' ? message.content[0].text : '';
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch)
+      throw new Error(`모음 변환 파싱 실패: ${text.slice(0, 150)}`);
+    const cleaned = jsonMatch[0].replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+    let parsed: { title?: string; description?: string; script?: string; tags?: string[] };
+    try {
+      parsed = JSON.parse(cleaned);
+    } catch {
+      parsed = JSON.parse(cleaned.replace(/:\s*"([\s\S]*?)(?<!\\)"/g, (_, v) => `: "${v.replace(/\n/g, '\\n').replace(/\t/g, ' ')}"`));
+    }
+    const sources = stories.map((s) => s.sourceUrl).filter((u): u is string => !!u);
+    this.logger.log(`[모음] 썰 ${n}개 → 모음 콘텐츠 생성: "${parsed.title}"`);
+    return {
+      title: parsed.title ?? `커뮤니티 레전드 썰 ${n}개 모음 ㅋㅋ`,
+      description: parsed.description ?? '',
+      script: parsed.script ?? stories.map((s) => s.text).join('\n\n'),
+      category: 'Funny Stories',
+      tags: parsed.tags ?? ['웃긴썰', '썰모음', '실화', 'Shorts', '쇼츠'],
+      pexelsQuery: 'funny story',
+      sourceUrl: sources[0],
+    };
   }
 
   getTodayCategory(): CategoryConfig {
@@ -726,7 +794,9 @@ ${storyText}
 2. OCR 오타만 자연스럽게 교정하고, TTS로 읽기 좋게 구어체 문장만 다듬기.
 3. 1인칭이 아니면 1인칭 관찰자 시점으로 자연스럽게 ("나 오늘 ~ 봤는데").
 4. 마지막에 "공감되면 좋아요~ 댓글로 알려줘요!" 추가.
-5. 제목: 30자 이내, 궁금증 유발, "결말 충격"류 금지, #Shorts 미포함.${avoid}
+5. 제목: 30자 이내, 궁금증 유발, "결말 충격"류 금지, #Shorts 미포함. 아래 공식을 따를 것.${avoid}
+
+${WINNING_FORMULA}
 
 ⚠️ script는 자막으로 표시 — 단어 사이 공백 필수.
 

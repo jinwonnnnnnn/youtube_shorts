@@ -147,21 +147,38 @@ export class SchedulerService {
 
       // 0순위: 사용자가 승인한 후보가 있으면 그걸로 제작 (승인 큐)
       let generated;
-      const approved = isFunny ? await this.candidates.takeNextApproved().catch(() => null) : null;
-      if (approved) {
-        this.logger.log(`승인된 후보 사용: "${approved.title}" (출처: ${approved.sourceUrl ?? '-'})`);
-        this.agentEvents.emit('content', 'working', `승인된 콘텐츠 제작: "${approved.title}"`, { category: lockKey });
-        generated = await this.content.generateFromApprovedStory(approved.storyText, approved.sourceUrl ?? '', recentTitles);
+      // 모음 모드(COMPILATION_MODE=on): 승인 후보 N개(COMPILATION_SIZE, 기본 3)를 묶어 1영상
+      const compSize = Math.max(2, parseInt(process.env.COMPILATION_SIZE || '3', 10));
+      const compOn = isFunny && /^(1|true|on)$/i.test(process.env.COMPILATION_MODE || '');
+      const batch = compOn ? await this.candidates.takeNextApprovedBatch(compSize).catch(() => []) : [];
+      if (batch.length >= 2) {
+        this.logger.log(`모음 모드: 승인 후보 ${batch.length}개 묶음 → 1영상`);
+        this.agentEvents.emit('content', 'working', `모음 영상 제작 (썰 ${batch.length}개)`, { category: lockKey });
+        generated = await this.content.generateCompilationStory(
+          batch.map((b) => ({ text: b.storyText, sourceUrl: b.sourceUrl ?? undefined })),
+          recentTitles,
+        );
+      } else if (batch.length === 1) {
+        const b = batch[0];
+        this.logger.log(`모음 모드지만 후보 1개 → 단건 제작: "${b.title}"`);
+        generated = await this.content.generateFromApprovedStory(b.storyText, b.sourceUrl ?? '', recentTitles);
       } else {
-        // 하이브리드: 실제 커뮤니티 썰(텍스트 사이트 + 짤 비전)을 1순위 소재로 (웃긴썰만)
-        const [zzalImages, textStories] = isFunny
-          ? await Promise.all([
-              this.community.getZzalImages().catch(() => []),
-              this.community.getTextStories().catch(() => []),
-            ])
-          : [[], []];
-        const realTexts = textStories.map((s) => ({ text: `${s.title}. ${s.body}`, sourceUrl: s.url }));
-        generated = await this.content.generateContent(categoryOverride, recentTitles, googleTrends, analyticsHints, communitySeeds, zzalImages, realTexts);
+        const approved = isFunny ? await this.candidates.takeNextApproved().catch(() => null) : null;
+        if (approved) {
+          this.logger.log(`승인된 후보 사용: "${approved.title}" (출처: ${approved.sourceUrl ?? '-'})`);
+          this.agentEvents.emit('content', 'working', `승인된 콘텐츠 제작: "${approved.title}"`, { category: lockKey });
+          generated = await this.content.generateFromApprovedStory(approved.storyText, approved.sourceUrl ?? '', recentTitles);
+        } else {
+          // 하이브리드: 실제 커뮤니티 썰(텍스트 사이트 + 짤 비전)을 1순위 소재로 (웃긴썰만)
+          const [zzalImages, textStories] = isFunny
+            ? await Promise.all([
+                this.community.getZzalImages().catch(() => []),
+                this.community.getTextStories().catch(() => []),
+              ])
+            : [[], []];
+          const realTexts = textStories.map((s) => ({ text: `${s.title}. ${s.body}`, sourceUrl: s.url }));
+          generated = await this.content.generateContent(categoryOverride, recentTitles, googleTrends, analyticsHints, communitySeeds, zzalImages, realTexts);
+        }
       }
       this.agentEvents.emit('content', 'done', `완료! "${generated.title}"`, { category: generated.category, result: generated.title });
 
@@ -199,7 +216,9 @@ export class SchedulerService {
       let scenePrompts: string[] | undefined;
       if (generated.category === 'Funny Stories' || generated.category === '이거누구잘못임?') {
         this.agentEvents.emit('production', 'working', 'AI 웹툰 일러스트 생성 중...', { category: generated.category });
-        scenePrompts = await this.content.generateScenePrompts(generated.script, generated.category, 5);
+        // 모음 영상은 썰 수에 비례해 장면 수 증가 (최대 8)
+        const sceneCount = batch.length >= 2 ? Math.min(8, batch.length * 2) : 5;
+        scenePrompts = await this.content.generateScenePrompts(generated.script, generated.category, sceneCount);
       }
 
       const videoPath = await this.video.assemble({

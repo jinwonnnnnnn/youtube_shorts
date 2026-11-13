@@ -5,6 +5,25 @@
 
 ---
 
+## 2026-11-14 — 미푸시 운영 코드 복구 + 배포 가드
+
+### 운영(11/2 배포) ↔ GitHub 코드 불일치 복구
+- **문제**: GitHub 최신 커밋(10/29)과 운영 서버(11/2 배포) 코드가 달랐음. 로컬은 11/13 새로 클론 → 그대로 배포 시 운영 기능 롤백 위험
+- **원인**: 10/30~11/2 작업을 `fly deploy`(로컬 작업 트리 그대로 업로드)로 배포만 하고 커밋·push 안 함. 이후 원래 작업 폴더 소실 (WORKLOG에도 기록 없음)
+- **해결**: 운영 머신 `/app/dist` JS를 내려받아 로컬 빌드와 파일 단위 diff → 4개 파일(scheduler/candidates/content/community .service.ts)을 TS로 역이식. 재빌드 결과가 운영 JS와 **바이트 동일** 확인 (45개 파일)
+- **복구된 운영 기능** (11/2 시점, 기록 누락분):
+  - 모음 모드: `COMPILATION_MODE=on`이면 승인 후보 `COMPILATION_SIZE`(기본 3)개 → 1영상 (`generateCompilationStory`, 장면 수 = 썰수×2, 최대 8). 현재 Fly secret에 미설정 → 비활성
+  - 후보 보충 크론: 주 1회 → **매일 20:00 UTC**, 승인(APPROVED) 4개 이상이면 스킵, 10개 생성
+  - 텍스트 소스: 검색 결과 + **월드스토리뱅크(hobbyspace) 재추가** 병합
+  - 검색 쿼리 8개 추가(소름/반전/감동/미담 등), `WINNING_FORMULA`(채널 실데이터 기반 제목·선별 공식) 프롬프트 주입
+- **참고**: 로컬 `pnpm build`가 `tsconfig.build.tsbuildinfo` 잔존 시 JS를 안 만들고 exit 0 → 비교 전 반드시 삭제 (Docker 빌드는 영향 없음)
+
+### 배포 가드
+- **문제**: 커밋 안 된 코드가 배포될 수 있음 (위 사고의 근본 원인)
+- **해결**: `scripts/deploy.sh` — 미커밋 변경 / 미푸시 커밋 / main 아닌 브랜치면 배포 중단. 통과 시 `pnpm build` 후 `fly deploy`. CLAUDE.md 체크리스트에 반영
+
+---
+
 ## 2026-10-29 — 검색(Serper/Brave) + 검색결과 짤 비전 (핵심 돌파 2)
 
 ### 배경
