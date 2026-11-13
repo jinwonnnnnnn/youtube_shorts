@@ -81,11 +81,43 @@ export class SchedulerService {
   @Cron('0 21 * * 0', { timeZone: 'UTC' })
   async weeklyCleanup() {
     this.logger.log('=== 주간 저조 영상 자동 정리 (14일+ & 300뷰 미만) ===');
-    const r = await this.cleanupLowPerformingVideos(300, 0, 14).catch((e) => {
-      this.logger.warn(`주간 정리 실패: ${e instanceof Error ? e.message : String(e)}`);
-      return null;
-    });
+    let r: Awaited<ReturnType<typeof this.cleanupLowPerformingVideos>> | null = null;
+    let err = '';
+    try {
+      r = await this.cleanupLowPerformingVideos(300, 0, 14);
+    } catch (e) {
+      err = e instanceof Error ? e.message : String(e);
+      this.logger.warn(`주간 정리 실패: ${err}`);
+    }
     if (r) this.logger.log(`주간 정리 완료: 삭제 ${r.deleted} / 보존 ${r.kept} / 스킵 ${r.skipped}`);
+    // 결과를 Discord로 보고 — 정리가 조용히 실패해도 알 수 있게 (2026-11: 52개 미삭제를 뒤늦게 발견)
+    const failures = r?.log.filter((l) => l.startsWith('[삭제실패]')) ?? [];
+    await this.sendDiscordEmbed({
+      title: r && failures.length === 0 ? '🧹 주간 저조 영상 정리 완료' : '⚠️ 주간 저조 영상 정리 문제',
+      description: r
+        ? `삭제 **${r.deleted}** / 보존 ${r.kept} / 스킵 ${r.skipped}` +
+          (failures.length ? `\n\n삭제 실패 ${failures.length}건:\n${failures.slice(0, 5).join('\n').slice(0, 1500)}` : '')
+        : `정리 중단: ${err.slice(0, 1500)}`,
+      color: r && failures.length === 0 ? 0x44bb66 : 0xff4444,
+    });
+  }
+
+  private async sendDiscordEmbed(embed: { title: string; description: string; color: number }): Promise<void> {
+    const webhookUrl = this.config.get<string>('DISCORD_WEBHOOK_URL');
+    if (!webhookUrl) return;
+    const payload = JSON.stringify({ embeds: [embed] });
+    await new Promise<void>((resolve) => {
+      const parsed = new URL(webhookUrl);
+      const req = require('https').request(
+        { hostname: parsed.hostname, path: parsed.pathname + parsed.search, method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } },
+        (res: any) => { res.resume(); res.on('end', resolve); },
+      );
+      req.setTimeout(10000, () => { req.destroy(); resolve(); });
+      req.on('error', () => resolve());
+      req.write(payload);
+      req.end();
+    });
   }
 
   // ─── 파이프라인 실행 ──────────────────────────────────────────────────
@@ -173,7 +205,7 @@ export class SchedulerService {
           const [zzalImages, textStories] = isFunny
             ? await Promise.all([
                 this.community.getZzalImages().catch(() => []),
-                this.community.getTextStories().catch(() => []),
+                this.community.getTextStories().then((t) => this.candidates.filterUnusedTexts(t)).catch(() => []),
               ])
             : [[], []];
           const realTexts = textStories.map((s) => ({ text: `${s.title}. ${s.body}`, sourceUrl: s.url }));
@@ -458,8 +490,9 @@ export class SchedulerService {
     minViews = 100,
     keepPerCategory = 3,
     minAgeDays = 14,
+    dryRun = false,
   ): Promise<{ deleted: number; kept: number; skipped: number; log: string[] }> {
-    this.logger.log(`=== 저조 영상 정리 시작 (기준: ${minViews}뷰, 보존 ${keepPerCategory}개/카테고리, 최소 ${minAgeDays}일) ===`);
+    this.logger.log(`=== 저조 영상 정리 시작${dryRun ? ' [DRY-RUN: 삭제 안 함]' : ''} (기준: ${minViews}뷰, 보존 ${keepPerCategory}개/카테고리, 최소 ${minAgeDays}일) ===`);
 
     const log: string[] = [];
     let deleted = 0, kept = 0, skipped = 0;
@@ -476,8 +509,12 @@ export class SchedulerService {
     const statsMap: Record<string, { views: number }> = {};
     for (let i = 0; i < published.length; i += 50) {
       const batch = published.slice(i, i + 50).map((u) => u.youtubeId!);
-      const res = await this.youtube.getVideoStats(batch).catch(() => ({}));
+      // ⚠️ 통계 조회 실패를 {}로 삼키면 전 영상이 0뷰로 보여 전부 삭제됨 → 실패 시 정리 전체 중단
+      const res = await this.youtube.getVideoStats(batch);
       Object.assign(statsMap, res);
+    }
+    if (Object.keys(statsMap).length === 0) {
+      throw new Error(`YouTube 통계 0건 (게시 영상 ${published.length}개) — 안전을 위해 정리 중단`);
     }
 
     // 3. 카테고리별로 그룹화 후 조회수 내림차순 정렬
@@ -500,7 +537,8 @@ export class SchedulerService {
 
       for (let idx = 0; idx < sorted.length; idx++) {
         const u = sorted[idx];
-        const views = statsMap[u.youtubeId!]?.views ?? 0;
+        const stat = statsMap[u.youtubeId!];
+        const views = stat?.views ?? 0;
         const ageDays = Math.round((now - new Date((u as any).uploadedAt ?? (u as any).createdAt).getTime()) / 86400000);
         const isTopN = idx < keepPerCategory;
         const isTooNew = ageDays < minAgeDays;
@@ -519,6 +557,18 @@ export class SchedulerService {
         if (!isLowPerforming) {
           log.push(`[보존-성과] [${cat}] "${u.title?.slice(0, 30)}" ${views}뷰 ✓`);
           kept++;
+          continue;
+        }
+
+        // 통계 없음 = YouTube에서 이미 삭제/비공개 등 → 판단 불가, 삭제 시도 안 함
+        if (!stat) {
+          log.push(`[스킵-통계없음] [${cat}] "${u.title?.slice(0, 30)}" (YouTube에서 조회 안 됨)`);
+          skipped++;
+          continue;
+        }
+        if (dryRun) {
+          log.push(`[삭제예정] [${cat}] "${u.title?.slice(0, 30)}" ${views}뷰 (${ageDays}일 경과)`);
+          deleted++;
           continue;
         }
 

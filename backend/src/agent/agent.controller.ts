@@ -26,18 +26,21 @@ export class AgentController {
     }));
   }
 
-  // POST /agent/cleanup?minViews=100&keepPerCategory=3&minAgeDays=14
+  // POST /agent/cleanup?minViews=100&keepPerCategory=3&minAgeDays=14&dryRun=true
+  // dryRun=true면 삭제 대상만 보고 (실제 삭제 안 함)
   // 저조 영상 정리: 100뷰 미만 + 14일 이상 + 카테고리별 최소 3개 보존
   @Post('cleanup')
   cleanup(
     @Query('minViews') minViews = '100',
     @Query('keepPerCategory') keepPerCategory = '3',
     @Query('minAgeDays') minAgeDays = '14',
+    @Query('dryRun') dryRun = 'false',
   ) {
     return this.scheduler.cleanupLowPerformingVideos(
       parseInt(minViews),
       parseInt(keepPerCategory),
       parseInt(minAgeDays),
+      /^(1|true)$/i.test(dryRun),
     );
   }
 }

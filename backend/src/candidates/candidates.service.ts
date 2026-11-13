@@ -2,12 +2,65 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { ContentService } from '../content/content.service';
-import { CommunityService } from '../community/community.service';
+import { CommunityService, CommunityStory } from '../community/community.service';
 import { CandidateStatus, StoryCandidate } from '@prisma/client';
 
 @Injectable()
 export class CandidatesService {
   private readonly logger = new Logger(CandidatesService.name);
+
+  // ─── 중복 소재 방지 ──────────────────────────────────────────────────
+  // 텍스트 썰(월드스토리뱅크·검색 결과 페이지)은 "URL 1개 = 썰 1개" → 이미 쓴 URL이면 같은 썰.
+  // 짤 모음 페이지(네이버 블로그 등)는 URL 하나에 여러 썰이 있어 URL로 막으면 안 됨 → 본문 키로 판별.
+  // (2026-11: 같은 월드스토리뱅크 글로 제목만 바꿔 3회 업로드된 사고 대응)
+  private static readonly TEXT_SOURCES = new Set(['월드스토리뱅크', '검색']);
+
+  static normUrl(u?: string | null): string {
+    if (!u) return '';
+    try {
+      const url = new URL(u);
+      const host = url.hostname.replace(/^(www|m)\./, '');
+      return `${host}${url.pathname.replace(/\/+$/, '')}${url.search}`.toLowerCase();
+    } catch {
+      return u.trim().replace(/\/+$/, '').toLowerCase();
+    }
+  }
+
+  // 본문 앞 60자(공백·문장부호 제거) — 같은 썰을 다른 제목으로 재사용하는 것 감지
+  static textKey(t?: string | null): string {
+    return (t ?? '').replace(/[\s\p{P}\p{S}]/gu, '').slice(0, 60);
+  }
+
+  private async usedSources(): Promise<{ urls: Set<string>; keys: Set<string> }> {
+    const [uploads, cands] = await Promise.all([
+      this.prisma.upload.findMany({
+        where: { status: 'PUBLISHED', sourceUrl: { not: null } },
+        select: { sourceUrl: true },
+      }),
+      this.prisma.storyCandidate.findMany({ select: { sourceUrl: true, source: true, storyText: true, status: true } }),
+    ]);
+    const urls = new Set(uploads.map((u) => CandidatesService.normUrl(u.sourceUrl)));
+    for (const c of cands) {
+      if (c.status === 'USED' && CandidatesService.TEXT_SOURCES.has(c.source ?? '')) urls.add(CandidatesService.normUrl(c.sourceUrl));
+    }
+    const keys = new Set(cands.map((c) => CandidatesService.textKey(c.storyText)).filter((k) => k.length >= 20));
+    return { urls, keys };
+  }
+
+  // 스케줄러 직접 생성 경로에서도 사용 — 이미 업로드한 텍스트 썰 URL 제외
+  async filterUnusedTexts<T extends { url: string }>(stories: T[]): Promise<T[]> {
+    const { urls } = await this.usedSources();
+    const out = stories.filter((s) => !urls.has(CandidatesService.normUrl(s.url)));
+    if (out.length < stories.length) this.logger.log(`[중복방지] 이미 쓴 텍스트 썰 ${stories.length - out.length}개 제외`);
+    return out;
+  }
+
+  // 승인 후보가 이미 쓴 소재인지 (큐에 남아 있던 중복 후보 방어)
+  private isDuplicate(c: StoryCandidate, used: { urls: Set<string>; keys: Set<string> }, usedKeys: Set<string>): boolean {
+    if (CandidatesService.TEXT_SOURCES.has(c.source ?? '') && used.urls.has(CandidatesService.normUrl(c.sourceUrl))) return true;
+    const k = CandidatesService.textKey(c.storyText);
+    return k.length >= 20 && usedKeys.has(k);
+  }
 
   constructor(
     private readonly prisma: PrismaService,
@@ -31,10 +84,24 @@ export class CandidatesService {
     this.logger.log('콘텐츠 후보 생성 시작...');
     const [zzalImages, textStories] = await Promise.all([
       this.community.getZzalImages().catch(() => []),
-      this.community.getTextStories().catch(() => []),
+      this.community.getTextStories().catch(() => [] as CommunityStory[]),
     ]);
-    const realTexts = textStories.map((s) => ({ text: `${s.title}. ${s.body}`, sourceUrl: s.url, source: s.source }));
-    const candidates = await this.content.collectStoryCandidates(realTexts, zzalImages, topN);
+    const used = await this.usedSources();
+    const freshTexts = textStories.filter((s) => !used.urls.has(CandidatesService.normUrl(s.url)));
+    if (freshTexts.length < textStories.length) {
+      this.logger.log(`[중복방지] 이미 쓴 텍스트 썰 ${textStories.length - freshTexts.length}개 제외`);
+    }
+    const realTexts = freshTexts.map((s) => ({ text: `${s.title}. ${s.body}`, sourceUrl: s.url, source: s.source }));
+    const picked = await this.content.collectStoryCandidates(realTexts, zzalImages, topN);
+    // 본문 키로 기존 후보(사용·대기·거절 포함)·이번 배치 내 중복 제거
+    const seen = new Set(used.keys);
+    const candidates = picked.filter((c) => {
+      const k = CandidatesService.textKey(c.storyText);
+      if (k.length >= 20 && seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    if (candidates.length < picked.length) this.logger.log(`[중복방지] 기존과 같은 썰 후보 ${picked.length - candidates.length}개 제외`);
     if (candidates.length === 0) {
       this.logger.warn('생성된 후보 없음');
       return [];
@@ -84,16 +151,8 @@ export class CandidatesService {
 
   // 승인된 후보 중 가장 오래된 것 1개 꺼내 USED로 마킹 (스케줄러가 사용)
   async takeNextApproved(): Promise<StoryCandidate | null> {
-    const next = await this.prisma.storyCandidate.findFirst({
-      where: { status: 'APPROVED' },
-      orderBy: { createdAt: 'asc' },
-    });
-    if (!next) return null;
-    await this.prisma.storyCandidate.update({
-      where: { id: next.id },
-      data: { status: 'USED', usedAt: new Date() },
-    });
-    return next;
+    const [next] = await this.takeNextApprovedBatch(1);
+    return next ?? null;
   }
 
   async countApproved(): Promise<number> {
@@ -102,11 +161,29 @@ export class CandidatesService {
 
   // 모음 모드용 — 승인된 후보 중 오래된 순 N개를 꺼내 USED로 마킹
   async takeNextApprovedBatch(n: number): Promise<StoryCandidate[]> {
-    const picks = await this.prisma.storyCandidate.findMany({
+    const queue = await this.prisma.storyCandidate.findMany({
       where: { status: 'APPROVED' },
       orderBy: { createdAt: 'asc' },
-      take: n,
     });
+    if (queue.length === 0) return [];
+    const used = await this.usedSources();
+    // 본문 키 비교 대상은 "이미 사용된" 후보만 (큐 자신과 비교하면 전부 중복 처리됨)
+    const usedCands = await this.prisma.storyCandidate.findMany({ where: { status: 'USED' }, select: { storyText: true } });
+    const usedKeys = new Set(usedCands.map((c) => CandidatesService.textKey(c.storyText)));
+
+    const picks: StoryCandidate[] = [];
+    const dupIds: string[] = [];
+    for (const c of queue) {
+      if (picks.length >= n) break;
+      if (this.isDuplicate(c, used, usedKeys)) { dupIds.push(c.id); continue; }
+      picks.push(c);
+      used.urls.add(CandidatesService.normUrl(c.sourceUrl));
+      usedKeys.add(CandidatesService.textKey(c.storyText));
+    }
+    if (dupIds.length > 0) {
+      await this.prisma.storyCandidate.updateMany({ where: { id: { in: dupIds } }, data: { status: 'REJECTED' } });
+      this.logger.log(`[중복방지] 이미 업로드한 소재 후보 ${dupIds.length}개 자동 거절`);
+    }
     if (picks.length === 0) return [];
     await this.prisma.storyCandidate.updateMany({
       where: { id: { in: picks.map((p) => p.id) } },
