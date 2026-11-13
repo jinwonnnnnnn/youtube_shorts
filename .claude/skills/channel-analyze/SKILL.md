@@ -13,7 +13,7 @@ description: "YouTube Shorts 채널 성과 분석 및 개선안 도출 시 사�
 
 ```bash
 # 1. 채널 성과 분석 (analytics 에이전트 실행)
-curl -X POST https://youtube-shorts-jw.fly.dev/analytics/trigger
+curl -X POST https://youtube-shorts-jw.fly.dev/analytics/analyze
 
 # 2. 분석 결과 조회
 curl https://youtube-shorts-jw.fly.dev/analytics
