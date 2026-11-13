@@ -31,6 +31,10 @@
 - **위험 발견**: `getVideoStats` 실패를 `{}`로 삼켜 → 전 영상 0뷰로 판단 → **전부 삭제**될 수 있는 구조
 - **해결**: 통계 실패 시 정리 전체 중단, 통계 없는 영상은 스킵, `POST /agent/cleanup?dryRun=true` 미리보기, 주간 정리 결과(삭제 실패 포함)를 Discord로 보고
 
+### 설정: ElevenLabs TTS 폴백 제거
+- **문제**: `ELEVENLABS_API_KEY`가 text_to_speech 권한 없음(401) → 10/2 이후 한 번도 성공 못 한 채 폴백 체인에서 매번 실패 로그
+- **해결**: Fly secret `ELEVENLABS_API_KEY` 삭제 → 키 없으면 코드가 자동 스킵. 체인: OpenAI → Google → edge-tts
+
 ### 운영 조치: 300뷰 미만 영상 일괄 삭제 (사용자 요청)
 - 기준: 조회수 300 미만 전부 (경과일 무관) — `POST /agent/cleanup?minViews=300&keepPerCategory=0&minAgeDays=0`
 - dry-run 확인 후 실행 → **13개 삭제, 실패 0** (최근 14일 미만 11개 포함)
