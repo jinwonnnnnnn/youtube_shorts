@@ -167,6 +167,39 @@ export class YoutubeService {
     return result;
   }
 
+  // 시청 유지율 (YouTube Analytics API) — Shorts 2차 확산의 핵심 지표
+  // 스코프 yt-analytics.readonly 필요. 기존 refresh_token에 없으면 403 → {} 반환 (재인증 전까지 graceful)
+  async getRetentionStats(
+    videoIds: string[],
+  ): Promise<Record<string, { avgViewPercentage: number; avgViewDurationSec: number }>> {
+    if (!videoIds.length) return {};
+    const analytics = google.youtubeAnalytics({ version: 'v2', auth: this.oauth2Client });
+    const result: Record<string, { avgViewPercentage: number; avgViewDurationSec: number }> = {};
+    const endDate = new Date().toISOString().slice(0, 10);
+    try {
+      for (let i = 0; i < videoIds.length; i += 200) {
+        const res = await analytics.reports.query({
+          ids: 'channel==MINE',
+          startDate: '2025-01-01',
+          endDate,
+          metrics: 'averageViewDuration,averageViewPercentage',
+          dimensions: 'video',
+          filters: `video==${videoIds.slice(i, i + 200).join(',')}`,
+          maxResults: 200,
+        });
+        for (const row of res.data.rows ?? []) {
+          const [id, avd, avp] = row as [string, number, number];
+          result[id] = { avgViewDurationSec: Math.round(Number(avd)), avgViewPercentage: Math.round(Number(avp) * 10) / 10 };
+        }
+      }
+    } catch (e: any) {
+      const msg = e?.response?.data?.error?.message ?? e?.message ?? String(e);
+      this.logger.warn(`시청 유지율 조회 실패 (yt-analytics.readonly 스코프 재인증 필요할 수 있음 → /youtube/auth): ${String(msg).slice(0, 150)}`);
+      return {};
+    }
+    return result;
+  }
+
   async setThumbnail(videoId: string, thumbnailPath: string): Promise<void> {
     try {
       await this.youtube.thumbnails.set({
@@ -196,6 +229,7 @@ export class YoutubeService {
         'https://www.googleapis.com/auth/youtube',
         'https://www.googleapis.com/auth/youtube.upload',
         'https://www.googleapis.com/auth/youtubepartner',
+        'https://www.googleapis.com/auth/yt-analytics.readonly', // 시청 유지율 조회
       ],
     });
   }

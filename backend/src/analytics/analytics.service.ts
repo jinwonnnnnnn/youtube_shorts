@@ -22,6 +22,8 @@ export interface VideoPerformance {
   engagementRate: number; // likes / views * 100
   viewsPerDay: number;    // 일당 조회수 (기간 정규화)
   daysOld: number;
+  avgViewPercentage?: number;  // 평균 시청 비율(%) — YouTube Analytics, 재인증 전엔 없음
+  avgViewDurationSec?: number; // 평균 시청 시간(초)
 }
 
 export interface CompetitorVideo {
@@ -90,6 +92,7 @@ export class AnalyticsService implements OnModuleInit {
       const videoIds = published.map((u) => u.youtubeId!).slice(0, 30);
       const statsMap: Record<string, { views: number; likes: number; comments: number }> =
         await this.youtube.getVideoStats(videoIds).catch(() => ({}));
+      const retention = await this.youtube.getRetentionStats(videoIds).catch(() => ({} as Record<string, { avgViewPercentage: number; avgViewDurationSec: number }>));
 
       const now = Date.now();
       performances = published.map((u) => {
@@ -109,6 +112,8 @@ export class AnalyticsService implements OnModuleInit {
           engagementRate: views > 0 ? Math.round((likes / views) * 1000) / 10 : 0,
           viewsPerDay: Math.round(views / daysOld),
           daysOld,
+          avgViewPercentage: retention[u.youtubeId!]?.avgViewPercentage,
+          avgViewDurationSec: retention[u.youtubeId!]?.avgViewDurationSec,
         };
       });
 
@@ -178,7 +183,7 @@ export class AnalyticsService implements OnModuleInit {
 일당조회수 TOP 7 (업로드 기간 정규화):
 ${sorted.slice(0, 7).map((v, i) =>
   `${i + 1}. [${v.category}] "${v.title}"
-     조회수: ${v.views.toLocaleString()} | 일당: ${v.viewsPerDay.toLocaleString()}/일 | 좋아요율: ${v.engagementRate}% | ${v.daysOld}일 경과`
+     조회수: ${v.views.toLocaleString()} | 일당: ${v.viewsPerDay.toLocaleString()}/일 | 좋아요율: ${v.engagementRate}% | ${v.daysOld}일 경과${v.avgViewPercentage != null ? ` | 시청유지율: ${v.avgViewPercentage}% (평균 ${v.avgViewDurationSec}초)` : ''}`
 ).join('\n')}
 
 카테고리별 평균:
