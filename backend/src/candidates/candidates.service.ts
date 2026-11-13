@@ -71,6 +71,7 @@ export class CandidatesService {
   // 후보 자동 보충 — 매일 05:00 KST (20:00 UTC). 승인 대기(APPROVED) 후보 4개 미만일 때만 10개 생성.
   @Cron('0 20 * * *', { timeZone: 'UTC' })
   async weeklyGenerate() {
+    await this.rejectQueuedDuplicates().catch((e) => this.logger.warn(`큐 중복 정리 실패: ${e.message}`));
     const approved = await this.prisma.storyCandidate.count({ where: { status: 'APPROVED' } });
     if (approved >= 4) {
       this.logger.log(`후보 보충 스킵 (승인 대기 ${approved}개)`);
@@ -122,6 +123,7 @@ export class CandidatesService {
       ),
     );
     this.logger.log(`후보 ${created.length}개 저장 완료`);
+    await this.rejectQueuedDuplicates().catch((e) => this.logger.warn(`큐 중복 정리 실패: ${e.message}`));
     return created;
   }
 
@@ -160,30 +162,43 @@ export class CandidatesService {
   }
 
   // 모음 모드용 — 승인된 후보 중 오래된 순 N개를 꺼내 USED로 마킹
-  async takeNextApprovedBatch(n: number): Promise<StoryCandidate[]> {
+  // 큐(APPROVED/PENDING)를 오래된 순으로 훑어 "이미 쓴 소재" 또는 "큐 안의 앞선 후보와 같은 소재"를 분리
+  private async splitQueue(statuses: CandidateStatus[]): Promise<{ keep: StoryCandidate[]; dups: StoryCandidate[] }> {
     const queue = await this.prisma.storyCandidate.findMany({
-      where: { status: 'APPROVED' },
+      where: { status: { in: statuses } },
       orderBy: { createdAt: 'asc' },
     });
-    if (queue.length === 0) return [];
+    if (queue.length === 0) return { keep: [], dups: [] };
     const used = await this.usedSources();
-    // 본문 키 비교 대상은 "이미 사용된" 후보만 (큐 자신과 비교하면 전부 중복 처리됨)
+    // 본문 키 비교 대상은 "이미 사용된" 후보 + 큐에서 먼저 살아남은 후보 (큐 전체와 비교하면 자기 자신도 중복 처리됨)
     const usedCands = await this.prisma.storyCandidate.findMany({ where: { status: 'USED' }, select: { storyText: true } });
     const usedKeys = new Set(usedCands.map((c) => CandidatesService.textKey(c.storyText)));
-
-    const picks: StoryCandidate[] = [];
-    const dupIds: string[] = [];
+    const keep: StoryCandidate[] = [];
+    const dups: StoryCandidate[] = [];
     for (const c of queue) {
-      if (picks.length >= n) break;
-      if (this.isDuplicate(c, used, usedKeys)) { dupIds.push(c.id); continue; }
-      picks.push(c);
-      used.urls.add(CandidatesService.normUrl(c.sourceUrl));
+      if (this.isDuplicate(c, used, usedKeys)) { dups.push(c); continue; }
+      keep.push(c);
+      if (CandidatesService.TEXT_SOURCES.has(c.source ?? '')) used.urls.add(CandidatesService.normUrl(c.sourceUrl));
       usedKeys.add(CandidatesService.textKey(c.storyText));
     }
-    if (dupIds.length > 0) {
-      await this.prisma.storyCandidate.updateMany({ where: { id: { in: dupIds } }, data: { status: 'REJECTED' } });
-      this.logger.log(`[중복방지] 이미 업로드한 소재 후보 ${dupIds.length}개 자동 거절`);
+    return { keep, dups };
+  }
+
+  // 큐에 쌓인 중복 후보를 REJECTED 처리 — 후보 생성 직후·매일 보충 크론·수동(POST /candidates/dedupe) 실행
+  // (11/14: 수정 전에 쌓인 중복이 대시보드에 "업로드 예정"으로 보이던 문제)
+  async rejectQueuedDuplicates(): Promise<{ rejected: number; titles: string[] }> {
+    const { dups } = await this.splitQueue(['APPROVED', 'PENDING']);
+    if (dups.length > 0) {
+      await this.prisma.storyCandidate.updateMany({ where: { id: { in: dups.map((d) => d.id) } }, data: { status: 'REJECTED' } });
+      this.logger.log(`[중복방지] 큐의 중복 후보 ${dups.length}개 자동 거절: ${dups.map((d) => d.title).join(' / ')}`);
     }
+    return { rejected: dups.length, titles: dups.map((d) => d.title) };
+  }
+
+  async takeNextApprovedBatch(n: number): Promise<StoryCandidate[]> {
+    await this.rejectQueuedDuplicates();
+    const { keep } = await this.splitQueue(['APPROVED']);
+    const picks = keep.slice(0, n);
     if (picks.length === 0) return [];
     await this.prisma.storyCandidate.updateMany({
       where: { id: { in: picks.map((p) => p.id) } },

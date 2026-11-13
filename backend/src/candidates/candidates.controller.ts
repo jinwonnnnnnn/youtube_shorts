@@ -12,6 +12,12 @@ export class CandidatesController {
     return this.candidates.list(status);
   }
 
+  // 큐의 중복 후보(이미 업로드한 소재 / 큐 내 중복) 일괄 거절
+  @Post('dedupe')
+  dedupe() {
+    return this.candidates.rejectQueuedDuplicates();
+  }
+
   // 새 후보 N개 생성 (body: { topN? })
   @Post('generate')
   generate(@Body('topN') topN?: number) {
