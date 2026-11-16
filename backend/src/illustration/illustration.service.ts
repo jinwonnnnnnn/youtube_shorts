@@ -11,6 +11,21 @@ const STYLE_PREFIX =
   'thick clean outlines, simple soft background, friendly cozy mood, ' +
   'no text, no speech bubbles, no watermark, no letters';
 
+// 그림체 프리셋 — 운영 기본은 cute. 다른 스타일은 /lab/style-samples 비교용 (11/17 "AI 티" 개선 실험)
+export const STYLE_PRESETS: Record<string, string> = {
+  cute: STYLE_PREFIX,
+  webtoon:
+    'Korean webtoon (manhwa) style digital illustration, clean confident line art, cel shading with soft gradients, ' +
+    'realistic body proportions (not chibi), expressive faces with exaggerated reactions, dynamic camera angle, ' +
+    'muted natural colors, detailed everyday Korean background, ' +
+    'no text, no speech bubbles, no watermark, no letters',
+  photoreal:
+    'candid photo shot on a smartphone, natural available light, realistic Korean people with natural skin texture and imperfections, ' +
+    'genuine exaggerated facial expression, close-up on the face, slight motion blur, subtle film grain, ' +
+    'ordinary real-life location, not staged, not glossy, not airbrushed, ' +
+    'no text, no watermark, no letters',
+};
+
 @Injectable()
 export class IllustrationService {
   private readonly logger = new Logger(IllustrationService.name);
@@ -34,10 +49,10 @@ export class IllustrationService {
    * 장면 설명(영어 프롬프트) → 세로 일러스트 PNG 생성.
    * 실패 시 throw — 호출부에서 다크 테마로 폴백.
    */
-  async generate(scenePrompt: string, outPath: string): Promise<string> {
+  async generate(scenePrompt: string, outPath: string, style: keyof typeof STYLE_PRESETS | string = 'cute'): Promise<string> {
     if (!this.apiKey) throw new Error('OPENAI_API_KEY 미설정');
 
-    const prompt = `${STYLE_PREFIX}. Scene: ${scenePrompt}`;
+    const prompt = `${STYLE_PRESETS[style] ?? STYLE_PREFIX}. Scene: ${scenePrompt}`;
     const isGptImage = this.model.startsWith('gpt-image');
 
     const body: Record<string, unknown> = {
