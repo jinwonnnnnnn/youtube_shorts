@@ -5,7 +5,7 @@ import { LabService } from './lab.service';
 export class LabController {
   constructor(private readonly lab: LabService) {}
 
-  // POST /lab/style-samples — 그림체 3종 + 목소리 5종 비교 샘플 (base64). 10분에 1회
+  // POST /lab/style-samples — 그림체 5종 + 목소리 5종 비교 샘플 (base64). 10분에 1회
   @Post('style-samples')
   async styleSamples() {
     try {

@@ -8,7 +8,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { IllustrationService } from '../illustration/illustration.service';
 
-// 스타일 비교 샘플 — 같은 장면·같은 대사로 그림체 3종 + 목소리 5종을 만들어 비교 (11/17 "AI 티" 개선 실험)
+// 스타일 비교 샘플 — 같은 장면·같은 대사로 그림체 5종 + 목소리 5종을 만들어 비교 (11/17 "AI 티" 개선 실험)
 // 운영 파이프라인과 분리. 비용 보호: 10분에 1회만 실행
 const SAMPLE_SCENE =
   'a Korean college student who dozed off at a lecture desk jolts awake in shock, ' +
@@ -57,6 +57,8 @@ export class LabService {
         run('img-cute', '현재: 귀여운 파스텔 2등신', 'image/png', () => this.illustration.generate(SAMPLE_SCENE, path.join(dir, 'cute.png'), 'cute')),
         run('img-webtoon', '한국 웹툰체', 'image/png', () => this.illustration.generate(SAMPLE_SCENE, path.join(dir, 'webtoon.png'), 'webtoon')),
         run('img-photoreal', '자연스러운 실사풍', 'image/png', () => this.illustration.generate(SAMPLE_SCENE, path.join(dir, 'photoreal.png'), 'photoreal')),
+        run('img-lineart', '미니멀 선화 A (얼굴 없음)', 'image/png', () => this.illustration.generate(SAMPLE_SCENE, path.join(dir, 'lineart.png'), 'lineart')),
+        run('img-lineart-face', '미니멀 선화 B (최소 표정)', 'image/png', () => this.illustration.generate(SAMPLE_SCENE, path.join(dir, 'lineart-face.png'), 'lineart-face')),
       ]),
       Promise.all([
         run('v-current', '현재: OpenAI coral 1.2배속', 'audio/mpeg', () => this.openaiTts('coral', 1.2, CURRENT_INSTRUCTIONS, path.join(dir, 'v1.mp3'))),
@@ -67,7 +69,7 @@ export class LabService {
       ]),
     ]);
     fs.rmSync(dir, { recursive: true, force: true });
-    this.logger.log(`샘플 완료: 이미지 ${images.filter((i) => i.data).length}/3, 목소리 ${voices.filter((v) => v.data).length}/5`);
+    this.logger.log(`샘플 완료: 이미지 ${images.filter((i) => i.data).length}/5, 목소리 ${voices.filter((v) => v.data).length}/5`);
     return { line: SAMPLE_LINE, scene: SAMPLE_SCENE, images, voices };
   }
 

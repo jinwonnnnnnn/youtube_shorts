@@ -24,6 +24,19 @@ export const STYLE_PRESETS: Record<string, string> = {
     'genuine exaggerated facial expression, close-up on the face, slight motion blur, subtle film grain, ' +
     'ordinary real-life location, not staged, not glossy, not airbrushed, ' +
     'no text, no watermark, no letters',
+  // 사용자 레퍼런스(11/17): 흰 배경 + 검은 붓선 몇 개, 얼굴 이목구비 없음
+  lineart:
+    'minimal hand-drawn line art, a few loose black ink brush strokes on a plain white background, ' +
+    'single line weight, slightly wobbly imperfect hand-drawn lines, faceless characters with no eyes, nose or mouth, ' +
+    'no shading, no color, no fill, lots of white space, simple silhouette and clothing outlines only, ' +
+    'no text, no speech bubbles, no watermark, no letters',
+  // 같은 선화 + 최소 표정 (감정 전달용)
+  'lineart-face':
+    'minimal hand-drawn line art, a few loose black ink brush strokes on a plain white background, ' +
+    'single line weight, slightly wobbly imperfect hand-drawn lines, ' +
+    'extremely simple face: dot eyes and one short line for the mouth showing a clear exaggerated emotion, ' +
+    'no shading, no color, no fill, lots of white space, ' +
+    'no text, no speech bubbles, no watermark, no letters',
 };
 
 @Injectable()
