@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs';
 import * as https from 'https';
+import { postProcess } from './postprocess';
 
 // 모든 컷에 공통 적용해 스타일 일관성 유지
 // 스타일 B — 동글동글 귀여운 (쇼츠 바이럴 1순위, 미후네 타카시 풍)
@@ -11,7 +12,7 @@ const STYLE_PREFIX =
   'thick clean outlines, simple soft background, friendly cozy mood, ' +
   'no text, no speech bubbles, no watermark, no letters';
 
-// 그림체 프리셋 — 운영 기본은 ILLUSTRATION_STYLE(기본 lineart-face). 전체 비교는 /lab/style-samples (11/17 "AI 티" 개선 실험)
+// 그림체 프리셋 — 운영 기본은 ILLUSTRATION_STYLE(기본 lineart-face-dark). 전체 비교는 /lab/style-samples (11/17 "AI 티" 개선 실험)
 export const STYLE_PRESETS: Record<string, string> = {
   cute: STYLE_PREFIX,
   webtoon:
@@ -38,6 +39,8 @@ export const STYLE_PRESETS: Record<string, string> = {
     'no shading, no color, no fill, lots of white space, ' +
     'no text, no speech bubbles, no watermark, no letters',
 };
+// 검정 배경 + 흰 선 — 흰 배경 선화를 생성한 뒤 색 반전 (postprocess.ts, AI에 검정 배경을 직접 시키면 회색이 섞임)
+STYLE_PRESETS['lineart-face-dark'] = STYLE_PRESETS['lineart-face'];
 
 @Injectable()
 export class IllustrationService {
@@ -46,7 +49,7 @@ export class IllustrationService {
   // gpt-image-1.5 기본 (gpt-image-1은 OpenAI에서 퇴역됨), 환경변수로 전환 가능
   private readonly model: string;
   private readonly quality: string;
-  // 운영 그림체 (11/17 사용자 선택: 미니멀 선화 B). 되돌리기: fly secrets set ILLUSTRATION_STYLE=cute
+  // 운영 그림체 (11/17 사용자 선택: 미니멀 선화 B, 검정 배경·흰 선). 되돌리기: fly secrets set ILLUSTRATION_STYLE=cute
   private readonly defaultStyle: string;
 
   constructor(private readonly config: ConfigService) {
@@ -54,8 +57,8 @@ export class IllustrationService {
     this.model = config.get('OPENAI_IMAGE_MODEL', 'gpt-image-1.5');
     // gpt-image-1 비용/품질 균형 (low/medium/high) — 웹툰엔 medium 충분
     this.quality = config.get('OPENAI_IMAGE_QUALITY', 'medium');
-    const style = config.get<string>('ILLUSTRATION_STYLE', 'lineart-face');
-    this.defaultStyle = STYLE_PRESETS[style] ? style : 'lineart-face';
+    const style = config.get<string>('ILLUSTRATION_STYLE', 'lineart-face-dark');
+    this.defaultStyle = STYLE_PRESETS[style] ? style : 'lineart-face-dark';
   }
 
   get enabled(): boolean {
@@ -100,7 +103,8 @@ export class IllustrationService {
         await new Promise((r) => setTimeout(r, waitMs));
       }
     }
-    fs.writeFileSync(outPath, Buffer.from(b64, 'base64'));
+    const usedStyle = style ?? this.defaultStyle;
+    fs.writeFileSync(outPath, await postProcess(Buffer.from(b64, 'base64'), usedStyle));
     this.logger.log(`일러스트 생성: ${outPath} (${this.model}, ${style ?? this.defaultStyle})`);
     return outPath;
   }

@@ -59,6 +59,7 @@ export class LabService {
         run('img-photoreal', '자연스러운 실사풍', 'image/png', () => this.illustration.generate(SAMPLE_SCENE, path.join(dir, 'photoreal.png'), 'photoreal')),
         run('img-lineart', '미니멀 선화 A (얼굴 없음)', 'image/png', () => this.illustration.generate(SAMPLE_SCENE, path.join(dir, 'lineart.png'), 'lineart')),
         run('img-lineart-face', '미니멀 선화 B (최소 표정)', 'image/png', () => this.illustration.generate(SAMPLE_SCENE, path.join(dir, 'lineart-face.png'), 'lineart-face')),
+        run('img-lineart-face-dark', '미니멀 선화 B — 검정 배경·흰 선 (운영)', 'image/png', () => this.illustration.generate(SAMPLE_SCENE, path.join(dir, 'lineart-face-dark.png'), 'lineart-face-dark')),
       ]),
       Promise.all([
         run('v-current', '현재: OpenAI coral 1.2배속', 'audio/mpeg', () => this.openaiTts('coral', 1.2, CURRENT_INSTRUCTIONS, path.join(dir, 'v1.mp3'))),
@@ -69,7 +70,7 @@ export class LabService {
       ]),
     ]);
     fs.rmSync(dir, { recursive: true, force: true });
-    this.logger.log(`샘플 완료: 이미지 ${images.filter((i) => i.data).length}/5, 목소리 ${voices.filter((v) => v.data).length}/5`);
+    this.logger.log(`샘플 완료: 이미지 ${images.filter((i) => i.data).length}/6, 목소리 ${voices.filter((v) => v.data).length}/5`);
     return { line: SAMPLE_LINE, scene: SAMPLE_SCENE, images, voices };
   }
 
