@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { postProcess } from './postprocess.ts';
+import { postProcess, DARK_BG, LIGHT_LINE } from './postprocess.ts';
 
 // 흰 배경(255) 가운데 검은 선(0) 한 줄짜리 10×10 이미지
 async function whiteWithBlackLine(): Promise<Buffer> {
@@ -13,10 +13,13 @@ async function whiteWithBlackLine(): Promise<Buffer> {
 const pixel = async (img: Buffer, x: number, y: number) =>
   (await sharp(img).removeAlpha().raw().toBuffer())[(y * 10 + x) * 3];
 
-test('lineart-face-dark: 검정 배경 + 흰 선으로 반전', async () => {
+test('lineart-face-dark: 어두운 회색 배경 + 밝은 회색 선 (순수 흑백 아님)', async () => {
   const out = await postProcess(await whiteWithBlackLine(), 'lineart-face-dark');
-  assert.equal(await pixel(out, 0, 0), 0);   // 배경 → 검정
-  assert.equal(await pixel(out, 3, 5), 255); // 선 → 흰색
+  const bg = await pixel(out, 0, 0);
+  const line = await pixel(out, 3, 5);
+  assert.ok(Math.abs(bg - DARK_BG) <= 1, `배경 ${bg}`);
+  assert.ok(Math.abs(line - LIGHT_LINE) <= 1, `선 ${line}`);
+  assert.ok(bg > 0 && line < 255, '순수 검정/흰색이면 눈부심');
 });
 
 test('다른 스타일은 원본 그대로', async () => {
