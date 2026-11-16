@@ -32,6 +32,9 @@ curl "https://youtube-shorts-jw.fly.dev/uploads?take=100"
 수집된 데이터에서 핵심 지표를 추출한다.
 
 **확인 항목:**
+- **시청 유지율** (`/analytics/performance`의 `avgViewPercentage`, `avgViewDurationSec`) — 100% 초과 = 반복 재생
+- **대본 길이 ↔ 유지율 ↔ 조회수** (`scriptChars`, `/analytics`의 `retentionSummary`: ≤260자 vs >260자)
+- 분석 에이전트가 낸 `retentionInsights`·`promptHints` — 이 지침이 다음 대본·후보 선별에 자동 주입되므로, 데이터와 맞는지 검토하고 틀렸으면 지적
 - 카테고리별 평균 조회수 / 일당 조회수 / 좋아요율
 - 최고 성과 영상 TOP 5 (제목 패턴 분석)
 - 최저 성과 영상 (실패 원인 분류: 제목 문제 / 소재 문제 / 기술 문제)
@@ -49,6 +52,10 @@ curl "https://youtube-shorts-jw.fly.dev/uploads?take=100"
 
 ## 카테고리별 성과
 [표 형식]
+
+## 시청 유지율
+- 평균 유지율 N% · 평균 시청 N초 | 짧은 대본 N% vs 긴 대본 N%
+- 유지율 높은데 조회수 정체 → 첫 1~2초 스와이프 문제(훅·첫 화면) 의심 (스와이프율은 YouTube Studio에서만 확인)
 
 ## 잘 되는 것 (유지)
 - ...

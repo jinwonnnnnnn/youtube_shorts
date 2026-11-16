@@ -3,6 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { ContentService } from '../content/content.service';
 import { CommunityService, CommunityStory } from '../community/community.service';
+import { AnalyticsService } from '../analytics/analytics.service';
 import { CandidateStatus, StoryCandidate } from '@prisma/client';
 import { TEXT_SOURCES, UsedContext, normUrl, splitQueue, textKey } from './dedupe';
 
@@ -48,6 +49,7 @@ export class CandidatesService {
     private readonly prisma: PrismaService,
     private readonly content: ContentService,
     private readonly community: CommunityService,
+    private readonly analytics: AnalyticsService,
   ) {}
 
   // 후보 자동 보충 — 매일 05:00 KST (20:00 UTC). 승인 대기(APPROVED) 후보 4개 미만일 때만 10개 생성.
@@ -77,7 +79,10 @@ export class CandidatesService {
     const realTexts = freshTexts.map((s) => ({ text: `${s.title}. ${s.body}`, sourceUrl: s.url, source: s.source }));
     // 의미상 중복 방지: 기존 제목(최근 80개)을 선별 프롬프트에 전달
     const usedTitles = [...new Set(ctx.titles)].slice(-80).reverse();
-    const picked = await this.content.collectStoryCandidates(realTexts, zzalImages, topN, usedTitles);
+    // 분석 에이전트 결과(제목 패턴·지침)를 선별에 반영 — 피드백 루프
+    const insight = this.analytics.getInsight();
+    const hints = [insight?.promptHints, ...(insight?.titlePatterns ?? []).map((p) => `- 제목 패턴: ${p}`)].filter(Boolean).join('\n');
+    const picked = await this.content.collectStoryCandidates(realTexts, zzalImages, topN, usedTitles, hints);
     // URL·본문 키·제목 유사도로 기존 소재·이번 배치 내 중복 제거
     const { keep: candidates } = splitQueue(picked, ctx);
     if (candidates.length < picked.length) this.logger.log(`[중복방지] 기존과 같은 썰 후보 ${picked.length - candidates.length}개 제외`);

@@ -388,6 +388,13 @@ const SHORTS_SCRIPT_RULES = `[쇼츠 대본 규칙 — 시청 유지율 최우�
    펀치라인으로 끝내거나, 이 썰에만 맞는 짧은 질문 1개로 끝낸다 (예: "너라면 이때 뭐라고 했을 것 같아?").
 5. 짧은 문장, 대사는 직접 인용. 문장마다 다음이 궁금해야 한다.`;
 
+// 분석 에이전트(AnalyticsService, 매일 04:00 KST) 결과를 제작 프롬프트에 주입 — 피드백 루프
+// 고정 규칙(SHORTS_SCRIPT_RULES·WINNING_FORMULA)이 항상 우선. 힌트는 그 안에서의 방향 조정용
+function analyticsBlock(hints?: string): string {
+  const h = (hints ?? '').trim();
+  return h ? `\n\n📊 채널 데이터 분석 기반 지침 (위 규칙·금지어가 우선, 충돌하면 무시):\n${h}` : '';
+}
+
 export interface GeneratedContent {
   title: string;
   description: string;
@@ -516,6 +523,7 @@ export class ContentService {
     images: { imageUrl: string; postUrl: string }[],
     topN = 7,
     usedTitles: string[] = [], // 이미 업로드·큐에 있는 썰 제목 — 같은 이야기(다른 출처·다른 문장) 재선별 방지
+    analyticsHints = '',       // 분석 에이전트의 제목 패턴·지침 — 선별·제목 작성에 반영
   ): Promise<{ title: string; summary: string; storyText: string; sourceUrl: string; source: string }[]> {
     // 짤 비전 추출 합치기 (출처는 글 URL의 도메인)
     const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^(www|m)\./, ''); } catch { return '커뮤니티 짤'; } };
@@ -538,7 +546,7 @@ export class ContentService {
 ${WINNING_FORMULA}
 
 판단 기준(위 공식 우선, 아래 중 하나라도 강하면 선택): 웃김 / 반전·소름 / 감동·뭉클 / 의외의 사실 — "끝까지 보게 되는" 썰.
-오직 광고·정치·맛집홍보·단순정보 나열만 제외. 제목은 위 공식을 따라 지을 것.${usedTitles.length > 0 ? `
+오직 광고·정치·맛집홍보·단순정보 나열만 제외. 제목은 위 공식을 따라 지을 것.${analyticsBlock(analyticsHints)}${usedTitles.length > 0 ? `
 
 ⛔ 아래는 이미 업로드했거나 업로드 대기 중인 썰입니다. **같은 이야기(같은 인물·같은 사건)면 출처·문장·제목이 달라도 절대 고르지 마세요.**
 ${usedTitles.slice(0, 80).map((t) => `- ${t}`).join('\n')}` : ''}
@@ -582,12 +590,12 @@ ${list}
   }
 
   // 승인된 후보의 썰 텍스트 → 영상 콘텐츠 (공개 메서드)
-  async generateFromApprovedStory(storyText: string, sourceUrl: string, recentTitles: string[] = []): Promise<GeneratedContent> {
-    return this.generateFromRealStory(storyText, sourceUrl, recentTitles);
+  async generateFromApprovedStory(storyText: string, sourceUrl: string, recentTitles: string[] = [], analyticsHints = ''): Promise<GeneratedContent> {
+    return this.generateFromRealStory(storyText, sourceUrl, recentTitles, analyticsHints);
   }
 
   // 모음 모드 — 승인 후보 여러 개를 하나의 "썰 모음" 나레이션으로 엮음 (내용 각색 금지)
-  async generateCompilationStory(stories: { text: string; sourceUrl?: string }[], recentTitles: string[] = []): Promise<GeneratedContent> {
+  async generateCompilationStory(stories: { text: string; sourceUrl?: string }[], recentTitles: string[] = [], analyticsHints = ''): Promise<GeneratedContent> {
     const n = stories.length;
     const storyBlocks = stories.map((s, i) => `=== 썰 ${i + 1} ===\n${s.text}`).join('\n\n');
     const avoid = recentTitles.length > 0
@@ -604,7 +612,7 @@ ${storyBlocks}
 3. 각 썰 시작에 "첫 번째" / "두 번째" / "세 번째"처럼 **구분 멘트**를 넣어 전환을 분명히.
 4. 각 썰은 10~13초 분량, 상황→반전만. 전체 35~45초.
 5. 구어체, 친구한테 카톡으로 썰 푸는 말투. 마지막은 "몇 번이 제일 웃겼어?" 한 줄로 끝 (고정 아웃트로 금지).
-6. 제목: 30자 이내, "레전드 썰 모음 ㅋㅋ"류 궁금증 유발, #Shorts 미포함.${avoid}
+6. 제목: 30자 이내, "레전드 썰 모음 ㅋㅋ"류 궁금증 유발, #Shorts 미포함.${avoid}${analyticsBlock(analyticsHints)}
 
 ⚠️ script는 자막으로 표시 — 단어 사이 공백 필수.
 
@@ -795,7 +803,7 @@ JSON 배열만 응답 (정확히 ${count}개):
   }
 
   // 비전으로 추출한 실제 썰을 "거의 그대로" 쇼츠 콘텐츠로 변환 (지어내기 금지)
-  private async generateFromRealStory(storyText: string, sourceUrl: string, recentTitles: string[]): Promise<GeneratedContent> {
+  private async generateFromRealStory(storyText: string, sourceUrl: string, recentTitles: string[], analyticsHints = ''): Promise<GeneratedContent> {
     const avoid = recentTitles.length > 0
       ? `\n(최근 업로드와 소재 겹치면 안 됨: ${recentTitles.slice(0, 8).join(' / ')})`
       : '';
@@ -815,7 +823,7 @@ ${storyText}
 
 ${WINNING_FORMULA}
 
-${SHORTS_SCRIPT_RULES}
+${SHORTS_SCRIPT_RULES}${analyticsBlock(analyticsHints)}
 
 ⚠️ script는 자막으로 표시 — 단어 사이 공백 필수.
 

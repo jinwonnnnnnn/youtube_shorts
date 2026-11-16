@@ -13,6 +13,24 @@ type VideoPerf = {
   engagementRate: number;
   viewsPerDay: number;
   daysOld: number;
+  avgViewPercentage?: number;   // 시청 유지율(%) — 100% 초과 = 반복 재생
+  avgViewDurationSec?: number;  // 평균 시청 시간(초)
+  scriptChars?: number;         // 대본 글자 수
+};
+
+type BucketStats = {
+  count: number;
+  avgViewPercentage: number | null;
+  avgViewDurationSec: number | null;
+  avgViews: number | null;
+};
+
+type RetentionSummary = {
+  measured: number;
+  avgViewPercentage: number | null;
+  avgViewDurationSec: number | null;
+  shortScripts: BucketStats;
+  longScripts: BucketStats;
 };
 
 type CompetitorVideo = {
@@ -32,6 +50,8 @@ type ChannelInsight = {
   contentRecommendations: string[];
   recommendedTopics: string[];
   promptHints: string;
+  retentionInsights?: string[];
+  retentionSummary?: RetentionSummary;
   topCompetitors: CompetitorVideo[];
   competitorByCategory: Record<string, CompetitorVideo[]>;
   topVideos: VideoPerf[];
@@ -132,10 +152,18 @@ export function AnalyticsPage() {
 
         {/* 요약 통계 */}
         {insight && (
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
             <StatCard label="분석 영상" value={`${insight.videoCount}개`} />
             <StatCard label="평균 조회수" value={insight.avgViews.toLocaleString()} />
             <StatCard label="평균 좋아요율" value={`${insight.avgEngagement}%`} accent />
+            <StatCard
+              label="평균 시청 유지율"
+              value={insight.retentionSummary?.avgViewPercentage != null ? `${insight.retentionSummary.avgViewPercentage}%` : '—'}
+              sub={insight.retentionSummary?.avgViewDurationSec != null
+                ? `평균 ${insight.retentionSummary.avgViewDurationSec}초 · ${insight.retentionSummary.measured}개 측정`
+                : '미집계'}
+              accent
+            />
             <StatCard
               label="최고 업로드 시간"
               value={insight.bestPostingHour.split('(')[0].trim()}
@@ -148,6 +176,46 @@ export function AnalyticsPage() {
             />
           </div>
         )}
+
+        {/* 시청 유지율 인사이트 — 분석 에이전트가 유지율·대본 길이로 도출 */}
+        {insight && (insight.retentionInsights?.length || insight.retentionSummary?.measured) ? (
+          <div className="bg-zinc-900 border border-cyan-800/40 rounded-xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-cyan-400">🎯 시청 유지율 인사이트</h2>
+              <p className="text-xs text-zinc-600">100% 초과 = 반복 재생 · 스와이프율은 YouTube Studio에서만 확인 가능</p>
+            </div>
+            {insight.retentionSummary && insight.retentionSummary.measured > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {([
+                  ['짧은 대본 (≤260자)', insight.retentionSummary.shortScripts],
+                  ['긴 대본 (>260자)', insight.retentionSummary.longScripts],
+                ] as const).map(([label, b]) => (
+                  <div key={label} className="bg-zinc-800/50 rounded-lg p-3">
+                    <p className="text-xs text-zinc-500 mb-1">{label} · {b.count}개</p>
+                    {b.count > 0 ? (
+                      <p className="text-sm text-zinc-200">
+                        유지율 <span className="text-cyan-300 font-semibold">{b.avgViewPercentage ?? '—'}%</span>
+                        {' · '}평균 {b.avgViewDurationSec ?? '—'}초
+                        {' · '}조회수 {b.avgViews?.toLocaleString() ?? '—'}
+                      </p>
+                    ) : (
+                      <p className="text-sm text-zinc-600">아직 데이터 없음</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            {insight.retentionInsights && insight.retentionInsights.length > 0 && (
+              <ul className="space-y-1.5">
+                {insight.retentionInsights.map((r, i) => (
+                  <li key={i} className="text-xs text-zinc-300 flex gap-2 leading-relaxed">
+                    <span className="text-cyan-500 shrink-0">◆</span>{r}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : null}
 
         {/* 다음 콘텐츠 추천 */}
         {insight && insight.recommendedTopics.length > 0 && (
@@ -171,9 +239,12 @@ export function AnalyticsPage() {
               <h2 className="text-sm font-semibold text-violet-400">📊 AI 전략 인사이트</h2>
 
               {insight.promptHints && (
-                <p className="text-xs text-zinc-300 leading-relaxed bg-zinc-800/60 rounded-lg p-3">
-                  {insight.promptHints}
-                </p>
+                <div>
+                  <h3 className="text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-2">제작 반영 지침 (다음 대본·후보 선별에 자동 적용)</h3>
+                  <p className="text-xs text-zinc-300 leading-relaxed bg-zinc-800/60 rounded-lg p-3">
+                    {insight.promptHints}
+                  </p>
+                </div>
               )}
 
               <div>
@@ -294,7 +365,7 @@ export function AnalyticsPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-zinc-800">
-                    {['#', '제목', '카테고리', '조회수', '일당', '좋아요율', '경과일'].map((h) => (
+                    {['#', '제목', '카테고리', '조회수', '일당', '좋아요율', '유지율', '평균 시청', '대본', '경과일'].map((h) => (
                       <th key={h} className="px-3 py-2 text-left text-xs text-zinc-500 whitespace-nowrap">{h}</th>
                     ))}
                   </tr>
@@ -352,6 +423,32 @@ export function AnalyticsPage() {
                           <span className={`text-xs ${v.engagementRate >= 3 ? 'text-pink-400' : 'text-zinc-500'}`}>
                             {v.engagementRate}%
                           </span>
+                        </td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          {v.avgViewPercentage != null ? (
+                            <span
+                              className={`text-xs font-semibold ${
+                                v.avgViewPercentage >= 100 ? 'text-cyan-300' : v.avgViewPercentage >= 70 ? 'text-green-400' : v.avgViewPercentage < 50 ? 'text-red-400' : 'text-zinc-400'
+                              }`}
+                              title={v.avgViewPercentage >= 100 ? '100% 초과 = 반복 재생' : undefined}
+                            >
+                              {v.avgViewPercentage}%{v.avgViewPercentage >= 100 && ' 🔁'}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-zinc-700">—</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-xs text-zinc-400 whitespace-nowrap">
+                          {v.avgViewDurationSec != null ? `${v.avgViewDurationSec}초` : '—'}
+                        </td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          {v.scriptChars ? (
+                            <span className={`text-xs ${v.scriptChars <= 260 ? 'text-zinc-400' : 'text-amber-500'}`}>
+                              {v.scriptChars}자
+                            </span>
+                          ) : (
+                            <span className="text-xs text-zinc-700">—</span>
+                          )}
                         </td>
                         <td className="px-3 py-2.5 text-xs text-zinc-600 whitespace-nowrap">
                           {v.daysOld}일

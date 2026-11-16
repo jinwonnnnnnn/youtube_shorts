@@ -190,17 +190,18 @@ export class SchedulerService {
         generated = await this.content.generateCompilationStory(
           batch.map((b) => ({ text: b.storyText, sourceUrl: b.sourceUrl ?? undefined })),
           recentTitles,
+          analyticsHints,
         );
       } else if (batch.length === 1) {
         const b = batch[0];
         this.logger.log(`모음 모드지만 후보 1개 → 단건 제작: "${b.title}"`);
-        generated = await this.content.generateFromApprovedStory(b.storyText, b.sourceUrl ?? '', recentTitles);
+        generated = await this.content.generateFromApprovedStory(b.storyText, b.sourceUrl ?? '', recentTitles, analyticsHints);
       } else {
         const approved = isFunny ? await this.candidates.takeNextApproved().catch(() => null) : null;
         if (approved) {
           this.logger.log(`승인된 후보 사용: "${approved.title}" (출처: ${approved.sourceUrl ?? '-'})`);
           this.agentEvents.emit('content', 'working', `승인된 콘텐츠 제작: "${approved.title}"`, { category: lockKey });
-          generated = await this.content.generateFromApprovedStory(approved.storyText, approved.sourceUrl ?? '', recentTitles);
+          generated = await this.content.generateFromApprovedStory(approved.storyText, approved.sourceUrl ?? '', recentTitles, analyticsHints);
         } else {
           // 하이브리드: 실제 커뮤니티 썰(텍스트 사이트 + 짤 비전)을 1순위 소재로 (웃긴썰만)
           const [zzalImages, textStories] = isFunny
