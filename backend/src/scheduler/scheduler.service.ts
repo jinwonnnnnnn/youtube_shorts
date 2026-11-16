@@ -1,3 +1,4 @@
+import { planCleanup } from './cleanup-plan';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { ConfigService } from '@nestjs/config';
@@ -156,7 +157,7 @@ export class SchedulerService {
         this.agentEvents.emit('content', 'working', `Google Trends ${googleTrends.length}개 발견! 주제 선정 중...`, { category: lockKey });
       }
       const dbTitles = recentUploads
-        .filter((u) => u.status === 'PUBLISHED' && u.title)
+        .filter((u) => (u.status === 'PUBLISHED' || u.status === 'DELETED') && u.title)
         .map((u) => u.title);
       const recentTitles = [...new Set([...channelTitles, ...dbTitles])];
       if (channelTitles.length > 0) {
@@ -506,82 +507,38 @@ export class SchedulerService {
     }
 
     // 2. YouTube 통계 수집 (배치 50개)
+    // ⚠️ 통계 조회 실패를 {}로 삼키면 전 영상이 0뷰로 보여 전부 삭제됨 → 실패 시 예외로 정리 전체 중단
     const statsMap: Record<string, { views: number }> = {};
     for (let i = 0; i < published.length; i += 50) {
       const batch = published.slice(i, i + 50).map((u) => u.youtubeId!);
-      // ⚠️ 통계 조회 실패를 {}로 삼키면 전 영상이 0뷰로 보여 전부 삭제됨 → 실패 시 정리 전체 중단
-      const res = await this.youtube.getVideoStats(batch);
-      Object.assign(statsMap, res);
-    }
-    if (Object.keys(statsMap).length === 0) {
-      throw new Error(`YouTube 통계 0건 (게시 영상 ${published.length}개) — 안전을 위해 정리 중단`);
+      Object.assign(statsMap, await this.youtube.getVideoStats(batch));
     }
 
-    // 3. 카테고리별로 그룹화 후 조회수 내림차순 정렬
-    const byCat: Record<string, typeof published> = {};
-    for (const u of published) {
+    // 3. 판단 (순수 함수 — cleanup-plan.spec.ts에서 테스트). 통계 0건이면 여기서 예외
+    const plan = planCleanup(
+      published.map((u) => ({ id: u.id, youtubeId: u.youtubeId!, title: u.title, category: u.category, uploadedAt: u.uploadedAt ?? u.createdAt })),
+      statsMap,
+      { minViews, keepPerCategory, minAgeDays },
+    );
+
+    // 4. 실행
+    for (const { video: u, action, views, ageDays } of plan) {
       const cat = u.category || '__unknown__';
-      if (!byCat[cat]) byCat[cat] = [];
-      byCat[cat].push(u);
-    }
-
-    const now = Date.now();
-
-    for (const [cat, videos] of Object.entries(byCat)) {
-      // 조회수 내림차순 정렬
-      const sorted = videos.sort((a, b) => {
-        const va = statsMap[a.youtubeId!]?.views ?? 0;
-        const vb = statsMap[b.youtubeId!]?.views ?? 0;
-        return vb - va;
-      });
-
-      for (let idx = 0; idx < sorted.length; idx++) {
-        const u = sorted[idx];
-        const stat = statsMap[u.youtubeId!];
-        const views = stat?.views ?? 0;
-        const ageDays = Math.round((now - new Date((u as any).uploadedAt ?? (u as any).createdAt).getTime()) / 86400000);
-        const isTopN = idx < keepPerCategory;
-        const isTooNew = ageDays < minAgeDays;
-        const isLowPerforming = views < minViews;
-
-        if (isTopN) {
-          log.push(`[보존-상위] [${cat}] "${u.title?.slice(0, 30)}" ${views}뷰`);
-          kept++;
-          continue;
-        }
-        if (isTooNew) {
-          log.push(`[스킵-신규] [${cat}] "${u.title?.slice(0, 30)}" ${ageDays}일 (아직 ${minAgeDays}일 미만)`);
-          skipped++;
-          continue;
-        }
-        if (!isLowPerforming) {
-          log.push(`[보존-성과] [${cat}] "${u.title?.slice(0, 30)}" ${views}뷰 ✓`);
-          kept++;
-          continue;
-        }
-
-        // 통계 없음 = YouTube에서 이미 삭제/비공개 등 → 판단 불가, 삭제 시도 안 함
-        if (!stat) {
-          log.push(`[스킵-통계없음] [${cat}] "${u.title?.slice(0, 30)}" (YouTube에서 조회 안 됨)`);
-          skipped++;
-          continue;
-        }
-        if (dryRun) {
-          log.push(`[삭제예정] [${cat}] "${u.title?.slice(0, 30)}" ${views}뷰 (${ageDays}일 경과)`);
-          deleted++;
-          continue;
-        }
-
-        // 삭제 실행
-        try {
-          await this.youtube.deleteVideo(u.youtubeId!);
-          await this.uploads.delete(u.id);
-          log.push(`[삭제] [${cat}] "${u.title?.slice(0, 30)}" ${views}뷰 (${ageDays}일 경과)`);
-          deleted++;
-        } catch (e) {
-          log.push(`[삭제실패] "${u.title?.slice(0, 30)}" — ${(e as Error).message}`);
-          skipped++;
-        }
+      const t = u.title?.slice(0, 30);
+      if (action === 'keep-top') { log.push(`[보존-상위] [${cat}] "${t}" ${views}뷰`); kept++; continue; }
+      if (action === 'keep-performing') { log.push(`[보존-성과] [${cat}] "${t}" ${views}뷰 ✓`); kept++; continue; }
+      if (action === 'skip-new') { log.push(`[스킵-신규] [${cat}] "${t}" ${ageDays}일 (아직 ${minAgeDays}일 미만)`); skipped++; continue; }
+      if (action === 'skip-no-stats') { log.push(`[스킵-통계없음] [${cat}] "${t}" (YouTube에서 조회 안 됨)`); skipped++; continue; }
+      if (dryRun) { log.push(`[삭제예정] [${cat}] "${t}" ${views}뷰 (${ageDays}일 경과)`); deleted++; continue; }
+      try {
+        await this.youtube.deleteVideo(u.youtubeId);
+        // DB 행은 지우지 않고 DELETED로 표시 — 중복 소재 방지가 "이미 쓴 썰"을 기억하도록 (11/17 호떡 썰 재등장 사고)
+        await this.uploads.updateStatus(u.id, 'DELETED');
+        log.push(`[삭제] [${cat}] "${t}" ${views}뷰 (${ageDays}일 경과)`);
+        deleted++;
+      } catch (e) {
+        log.push(`[삭제실패] "${t}" — ${(e as Error).message}`);
+        skipped++;
       }
     }
 

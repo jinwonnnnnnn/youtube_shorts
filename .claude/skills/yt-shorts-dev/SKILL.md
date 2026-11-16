@@ -88,13 +88,15 @@ diff를 보며 아래 제약을 하나씩 확인한다:
 - [ ] `fly deploy` / `git push` 명령을 코드에 포함하지 않음
 - [ ] 카테고리 잠금(`running` Set) 로직을 제거하지 않음
 
-### Step 3 — Lint + Build
+### Step 3 — 단위 테스트 + Build
 ```bash
-cd backend && pnpm lint && pnpm build
+cd backend && pnpm test && rm -f tsconfig.build.tsbuildinfo && pnpm build
 ```
-- lint 에러 → 수정 후 재실행
-- build 에러 → 수정 후 재실행
-- 둘 다 통과해야 다음 단계로 넘어간다
+- lint 스크립트는 없음 (예전 문서의 `pnpm lint`는 실행 안 되던 단계)
+- `tsconfig.build.tsbuildinfo`가 남아 있으면 JS를 안 만들고 exit 0 → 반드시 삭제 후 빌드
+- 판단 로직(중복 판별·삭제 판단 등)을 바꿨으면 `*.spec.ts`에 케이스 추가. 순수 함수로 분리해 테스트 (`candidates/dedupe.ts`, `scheduler/cleanup-plan.ts` 참고)
+- 되돌릴 수 없는 운영 작업(삭제·대량 변경)은 dry-run/시뮬레이션 결과를 먼저 사용자에게 보여줄 것
+- 테스트·빌드 모두 통과해야 다음 단계로. push 시 GitHub Actions CI(`.github/workflows/ci.yml`)도 같은 검사를 돌린다
 
 ### Step 4 — 검증 결과 보고
 사용자에게 아래 형식으로 보고한다:
@@ -109,7 +111,7 @@ cd backend && pnpm lint && pnpm build
 **자기검증 결과:**
 - Git diff 리뷰: ✅ 요청 의도와 일치 / ⚠️ [불일치 내용]
 - CLAUDE.md 제약: ✅ 전체 통과 / ⚠️ [위반 항목]
-- lint: ✅ 통과 / ❌ [에러 내용]
+- test: ✅ 통과 / ❌ [실패 케이스]
 - build: ✅ 통과 / ❌ [에러 내용]
 
 **사용자 검증 요청:**

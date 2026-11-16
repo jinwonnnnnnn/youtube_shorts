@@ -20,8 +20,8 @@ remote_sha="$(git rev-parse origin/main)"
 
 echo "✅ git 상태 OK ($(git log -1 --format='%h %s'))"
 
-echo "▶ pnpm build 확인..."
-( cd backend && rm -f tsconfig.build.tsbuildinfo && pnpm build )
+echo "▶ 단위 테스트 + 빌드 확인..."
+( cd backend && pnpm test && rm -f tsconfig.build.tsbuildinfo && pnpm build )
 
 echo "▶ fly deploy ($APP)..."
 fly deploy -a "$APP" "$@"

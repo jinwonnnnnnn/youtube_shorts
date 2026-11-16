@@ -5,7 +5,8 @@ export type UploadStatus =
   | 'VIDEO_ASSEMBLED'
   | 'UPLOADING'
   | 'PUBLISHED'
-  | 'FAILED';
+  | 'FAILED'
+  | 'DELETED';
 
 export interface Upload {
   id: string;

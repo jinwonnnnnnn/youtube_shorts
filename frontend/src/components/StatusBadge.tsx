@@ -8,6 +8,7 @@ const CONFIG: Record<UploadStatus, { label: string; className: string }> = {
   UPLOADING:        { label: '업로드 중',    className: 'bg-orange-900 text-orange-300 animate-pulse' },
   PUBLISHED:        { label: '게시 완료',    className: 'bg-green-900 text-green-300' },
   FAILED:           { label: '실패',         className: 'bg-red-900 text-red-300' },
+  DELETED:          { label: '삭제됨(저조)', className: 'bg-zinc-800 text-zinc-500 line-through' },
 };
 
 interface Props {
@@ -15,7 +16,7 @@ interface Props {
 }
 
 export function StatusBadge({ status }: Props) {
-  const { label, className } = CONFIG[status];
+  const { label, className } = CONFIG[status] ?? { label: status, className: 'bg-zinc-700 text-zinc-300' };
   return (
     <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${className}`}>
       {label}

@@ -34,6 +34,7 @@ enum UploadStatus {
   UPLOADING
   PUBLISHED
   FAILED
+  DELETED   // 저조 정리로 YouTube에서 삭제됨 (중복 방지용 기록 유지)
 }
 
 // 업로드 전 미리 뽑아둔 콘텐츠 후보 — 사용자가 대시보드에서 승인/거절
