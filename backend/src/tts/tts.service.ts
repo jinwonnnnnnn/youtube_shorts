@@ -38,6 +38,11 @@ export class TtsService {
   private readonly openaiKey: string | null;
   private readonly openaiVoiceOverride: string | null;
   private readonly openaiSpeed: number;
+  // 1순위 음성 (11/17 사용자 결정: 무료 중 가장 한국인스러운 목소리, 1.1배속)
+  // Google Chirp 3 HD — 월 ~7,500자 사용량이면 사실상 0원. 바꾸기: fly secrets set CHIRP_VOICE=... / TTS_PRIMARY=openai
+  private readonly primary: string;
+  private readonly chirpVoice: string;
+  private readonly chirpSpeed: number;
 
   constructor(private readonly config: ConfigService) {
     this.outputDir = config.get('AUDIO_OUTPUT_DIR', './generated/audio');
@@ -47,12 +52,24 @@ export class TtsService {
     this.openaiKey = config.get('OPENAI_API_KEY') ?? null;
     this.openaiVoiceOverride = config.get('OPENAI_TTS_VOICE') ?? null;
     this.openaiSpeed = Number(config.get('OPENAI_TTS_SPEED') ?? OPENAI_SPEED);
+    this.primary = config.get('TTS_PRIMARY', 'chirp');
+    this.chirpVoice = config.get('CHIRP_VOICE', 'ko-KR-Chirp3-HD-Aoede');
+    this.chirpSpeed = Number(config.get('CHIRP_SPEED') ?? 1.1);
   }
 
   async synthesize(text: string, uploadId: string, category?: string): Promise<{ audioPath: string; vttPath: string }> {
     this.logger.log(`TTS 합성 시작 (${text.length}자) [${category}]`);
 
-    // 1순위: OpenAI TTS (gpt-4o-mini-tts) — 가장 자연스러움
+    // 1순위: Google Chirp 3 HD (한국어 원어민 음색) — 실패 시 OpenAI → Google Wavenet → edge-tts
+    if (this.primary === 'chirp') {
+      try {
+        return await this.synthesizeWithChirp(text, uploadId);
+      } catch (err) {
+        this.logger.warn(`Chirp 3 HD 실패, 다음 폴백: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    // OpenAI TTS (gpt-4o-mini-tts)
     if (this.openaiKey) {
       try {
         return await this.synthesizeWithOpenAI(text, uploadId, category ?? '');
@@ -80,6 +97,36 @@ export class TtsService {
 
     // 최종 보장 폴백 — edge-tts (무료, 빌링/키 불필요). OpenAI 일시 장애에도 업로드 유지
     return this.synthesizeWithEdge(text, uploadId, category);
+  }
+
+  // Chirp 3 HD는 기본 속도로 합성 후 ffmpeg atempo로 배속 (음높이 유지, API 속도 옵션 지원 여부와 무관하게 동작)
+  private async synthesizeWithChirp(text: string, uploadId: string): Promise<{ audioPath: string; vttPath: string }> {
+    const audioPath = path.join(this.outputDir, `${uploadId}.mp3`);
+    const rawPath = path.join(this.outputDir, `${uploadId}.raw.mp3`);
+    const vttPath = path.join(this.outputDir, `${uploadId}.vtt`);
+    const [response] = await this.googleTts.synthesizeSpeech({
+      input: { text },
+      voice: { languageCode: 'ko-KR', name: this.chirpVoice },
+      audioConfig: { audioEncoding: 'MP3' as const },
+    });
+    if (!response.audioContent) throw new Error('Chirp 응답에 오디오 없음');
+    fs.writeFileSync(rawPath, response.audioContent as Buffer);
+    if (Math.abs(this.chirpSpeed - 1) < 0.001) {
+      fs.renameSync(rawPath, audioPath);
+    } else {
+      await new Promise<void>((resolve, reject) => {
+        const proc = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-i', rawPath, '-filter:a', `atempo=${this.chirpSpeed}`, '-codec:a', 'libmp3lame', '-q:a', '2', audioPath]);
+        const err: string[] = [];
+        proc.stderr.on('data', (d) => err.push(String(d)));
+        proc.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg atempo 실패 (${code}): ${err.join('').slice(0, 200)}`))));
+        proc.on('error', reject);
+      });
+      fs.rmSync(rawPath, { force: true });
+    }
+    const duration = await this.getAudioDuration(audioPath);
+    this.generateVtt(text, duration, vttPath);
+    this.logger.log(`TTS 완료 (Chirp 3 HD ${this.chirpVoice}, ${this.chirpSpeed}배속): ${audioPath}`);
+    return { audioPath, vttPath };
   }
 
   private async synthesizeWithOpenAI(text: string, uploadId: string, category: string): Promise<{ audioPath: string; vttPath: string }> {
