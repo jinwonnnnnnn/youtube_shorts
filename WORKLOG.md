@@ -11,6 +11,7 @@
 - **대본 규칙**: 11/15·11/16 대본 197자·192자(이전 350~620자), 훅으로 시작·질문으로 끝 ✅ (11/14는 337자로 약간 초과)
 - **일러스트**: OpenAI 충전 후 11/16 5장 정상 생성 ✅
 - **시청 유지율**: ❌ `YouTube Analytics API has not been used in project … or it is disabled` → GCP 콘솔에서 API 활성화 + `/youtube/auth` 재인증 필요 (사용자 작업)
+  - 조치: 사용자가 GCP에서 YouTube Analytics API 활성화 + `/youtube/auth` 재인증 → Fly secret `YOUTUBE_REFRESH_TOKEN` 갱신 (yt-analytics.readonly 포함)
 - **중복 방지 3단계(선별 프롬프트)**: 11/15 후보 생성에서 "이미 쓴 텍스트 썰 5개 제외", 후보 1개 저장 — 동작 확인
 
 ### 중복 방지 빈틈: 삭제된 영상의 썰 재등장
