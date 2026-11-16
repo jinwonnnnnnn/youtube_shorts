@@ -11,7 +11,7 @@ const STYLE_PREFIX =
   'thick clean outlines, simple soft background, friendly cozy mood, ' +
   'no text, no speech bubbles, no watermark, no letters';
 
-// 그림체 프리셋 — 운영 기본은 cute. 다른 스타일은 /lab/style-samples 비교용 (11/17 "AI 티" 개선 실험)
+// 그림체 프리셋 — 운영 기본은 ILLUSTRATION_STYLE(기본 lineart-face). 전체 비교는 /lab/style-samples (11/17 "AI 티" 개선 실험)
 export const STYLE_PRESETS: Record<string, string> = {
   cute: STYLE_PREFIX,
   webtoon:
@@ -46,12 +46,16 @@ export class IllustrationService {
   // gpt-image-1.5 기본 (gpt-image-1은 OpenAI에서 퇴역됨), 환경변수로 전환 가능
   private readonly model: string;
   private readonly quality: string;
+  // 운영 그림체 (11/17 사용자 선택: 미니멀 선화 B). 되돌리기: fly secrets set ILLUSTRATION_STYLE=cute
+  private readonly defaultStyle: string;
 
   constructor(private readonly config: ConfigService) {
     this.apiKey = config.get('OPENAI_API_KEY') ?? null;
     this.model = config.get('OPENAI_IMAGE_MODEL', 'gpt-image-1.5');
     // gpt-image-1 비용/품질 균형 (low/medium/high) — 웹툰엔 medium 충분
     this.quality = config.get('OPENAI_IMAGE_QUALITY', 'medium');
+    const style = config.get<string>('ILLUSTRATION_STYLE', 'lineart-face');
+    this.defaultStyle = STYLE_PRESETS[style] ? style : 'lineart-face';
   }
 
   get enabled(): boolean {
@@ -62,10 +66,10 @@ export class IllustrationService {
    * 장면 설명(영어 프롬프트) → 세로 일러스트 PNG 생성.
    * 실패 시 throw — 호출부에서 다크 테마로 폴백.
    */
-  async generate(scenePrompt: string, outPath: string, style: keyof typeof STYLE_PRESETS | string = 'cute'): Promise<string> {
+  async generate(scenePrompt: string, outPath: string, style?: string): Promise<string> {
     if (!this.apiKey) throw new Error('OPENAI_API_KEY 미설정');
 
-    const prompt = `${STYLE_PRESETS[style] ?? STYLE_PREFIX}. Scene: ${scenePrompt}`;
+    const prompt = `${STYLE_PRESETS[style ?? this.defaultStyle] ?? STYLE_PREFIX}. Scene: ${scenePrompt}`;
     const isGptImage = this.model.startsWith('gpt-image');
 
     const body: Record<string, unknown> = {
@@ -97,7 +101,7 @@ export class IllustrationService {
       }
     }
     fs.writeFileSync(outPath, Buffer.from(b64, 'base64'));
-    this.logger.log(`일러스트 생성: ${outPath} (${this.model})`);
+    this.logger.log(`일러스트 생성: ${outPath} (${this.model}, ${style ?? this.defaultStyle})`);
     return outPath;
   }
 
