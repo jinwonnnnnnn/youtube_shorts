@@ -39,6 +39,18 @@ export const STYLE_PRESETS: Record<string, string> = {
     'no shading, no color, no fill, lots of white space, ' +
     'no text, no speech bubbles, no watermark, no letters',
 };
+// 선화 + 색 (11/18 사용자 요청: 지금 선화에 색 입히기). 색이 있으면 반전 불가 → 배경을 프롬프트로 직접 지정
+const LINEART_COLOR_BASE =
+  'minimal hand-drawn illustration, loose confident brush line art with slightly imperfect wobbly lines, ' +
+  'flat simple color fills in a small soft muted palette (2-4 colors), no gradients, no glossy shading, ' +
+  'extremely simple face: dot eyes and one short line for the mouth showing a clear exaggerated emotion, ' +
+  'realistic body proportions (not chibi), lots of negative space, ' +
+  'no text, no speech bubbles, no watermark, no letters';
+STYLE_PRESETS['lineart-color-dark'] =
+  `${LINEART_COLOR_BASE}, light gray lines on a plain very dark charcoal gray background (not pure black)`;
+STYLE_PRESETS['lineart-color-light'] =
+  `${LINEART_COLOR_BASE}, dark charcoal lines on a plain warm off-white paper background (not pure white)`;
+
 // 검정 배경 + 흰 선 — 흰 배경 선화를 생성한 뒤 색 반전 (postprocess.ts, AI에 검정 배경을 직접 시키면 회색이 섞임)
 STYLE_PRESETS['lineart-face-dark'] = STYLE_PRESETS['lineart-face'];
 
@@ -49,7 +61,7 @@ export class IllustrationService {
   // gpt-image-1.5 기본 (gpt-image-1은 OpenAI에서 퇴역됨), 환경변수로 전환 가능
   private readonly model: string;
   private readonly quality: string;
-  // 운영 그림체 (11/17 사용자 선택: 미니멀 선화 B, 검정 배경·흰 선). 되돌리기: fly secrets set ILLUSTRATION_STYLE=cute
+  // 운영 그림체 (11/18 사용자 요청: 선화 + 색, 어두운 배경). 되돌리기: fly secrets set ILLUSTRATION_STYLE=cute
   private readonly defaultStyle: string;
 
   constructor(private readonly config: ConfigService) {
@@ -57,8 +69,8 @@ export class IllustrationService {
     this.model = config.get('OPENAI_IMAGE_MODEL', 'gpt-image-1.5');
     // gpt-image-1 비용/품질 균형 (low/medium/high) — 웹툰엔 medium 충분
     this.quality = config.get('OPENAI_IMAGE_QUALITY', 'medium');
-    const style = config.get<string>('ILLUSTRATION_STYLE', 'lineart-face-dark');
-    this.defaultStyle = STYLE_PRESETS[style] ? style : 'lineart-face-dark';
+    const style = config.get<string>('ILLUSTRATION_STYLE', 'lineart-color-dark');
+    this.defaultStyle = STYLE_PRESETS[style] ? style : 'lineart-color-dark';
   }
 
   get enabled(): boolean {

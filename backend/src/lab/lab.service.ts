@@ -36,7 +36,7 @@ export class LabService {
     this.openaiKey = config.get('OPENAI_API_KEY') ?? null;
   }
 
-  async styleSamples(): Promise<{ line: string; scene: string; images: SampleItem[]; voices: SampleItem[] }> {
+  async styleSamples(onlyStyles?: string[]): Promise<{ line: string; scene: string; images: SampleItem[]; voices: SampleItem[] }> {
     const wait = 10 * 60_000 - (Date.now() - this.lastRun);
     if (wait > 0) throw new Error(`샘플은 10분에 1회만 생성 (비용 보호) — ${Math.ceil(wait / 60000)}분 후 다시 시도`);
     this.lastRun = Date.now();
@@ -52,6 +52,12 @@ export class LabService {
       }
     };
 
+    if (onlyStyles?.length) {
+      const images = await Promise.all(onlyStyles.map((st) =>
+        run(`img-${st}`, st, 'image/png', () => this.illustration.generate(SAMPLE_SCENE, path.join(dir, `${st}.png`), st))));
+      fs.rmSync(dir, { recursive: true, force: true });
+      return { line: SAMPLE_LINE, scene: SAMPLE_SCENE, images, voices: [] };
+    }
     const [images, voices] = await Promise.all([
       Promise.all([
         run('img-cute', '현재: 귀여운 파스텔 2등신', 'image/png', () => this.illustration.generate(SAMPLE_SCENE, path.join(dir, 'cute.png'), 'cute')),

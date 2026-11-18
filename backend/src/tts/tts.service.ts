@@ -38,7 +38,7 @@ export class TtsService {
   private readonly openaiKey: string | null;
   private readonly openaiVoiceOverride: string | null;
   private readonly openaiSpeed: number;
-  // 1순위 음성 (11/17 사용자 결정: 무료 중 가장 한국인스러운 목소리, 1.1배속)
+  // 1순위 음성 선택 (기본 openai = coral 1.2배속, chirp = Google Chirp 3 HD)
   // Google Chirp 3 HD — 월 ~7,500자 사용량이면 사실상 0원. 바꾸기: fly secrets set CHIRP_VOICE=... / TTS_PRIMARY=openai
   private readonly primary: string;
   private readonly chirpVoice: string;
@@ -52,7 +52,8 @@ export class TtsService {
     this.openaiKey = config.get('OPENAI_API_KEY') ?? null;
     this.openaiVoiceOverride = config.get('OPENAI_TTS_VOICE') ?? null;
     this.openaiSpeed = Number(config.get('OPENAI_TTS_SPEED') ?? OPENAI_SPEED);
-    this.primary = config.get('TTS_PRIMARY', 'chirp');
+    // 11/18: Chirp 전환 후 조회수 급락(76·25뷰 vs 이전 900~1,350) + 사용자 요청 → 기존 OpenAI coral 1.2배속으로 복귀. Chirp은 TTS_PRIMARY=chirp로 재사용 가능
+    this.primary = config.get('TTS_PRIMARY', 'openai');
     this.chirpVoice = config.get('CHIRP_VOICE', 'ko-KR-Chirp3-HD-Aoede');
     this.chirpSpeed = Number(config.get('CHIRP_SPEED') ?? 1.1);
   }
