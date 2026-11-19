@@ -58,7 +58,7 @@ export class TtsService {
     this.chirpSpeed = Number(config.get('CHIRP_SPEED') ?? 1.1);
   }
 
-  async synthesize(text: string, uploadId: string, category?: string): Promise<{ audioPath: string; vttPath: string }> {
+  async synthesize(text: string, uploadId: string, category?: string): Promise<{ audioPath: string; vttPath: string; voice?: string }> {
     this.logger.log(`TTS 합성 시작 (${text.length}자) [${category}]`);
 
     // 1순위: Google Chirp 3 HD (한국어 원어민 음색) — 실패 시 OpenAI → Google Wavenet → edge-tts
@@ -101,7 +101,7 @@ export class TtsService {
   }
 
   // Chirp 3 HD는 기본 속도로 합성 후 ffmpeg atempo로 배속 (음높이 유지, API 속도 옵션 지원 여부와 무관하게 동작)
-  private async synthesizeWithChirp(text: string, uploadId: string): Promise<{ audioPath: string; vttPath: string }> {
+  private async synthesizeWithChirp(text: string, uploadId: string): Promise<{ audioPath: string; vttPath: string; voice?: string }> {
     const audioPath = path.join(this.outputDir, `${uploadId}.mp3`);
     const rawPath = path.join(this.outputDir, `${uploadId}.raw.mp3`);
     const vttPath = path.join(this.outputDir, `${uploadId}.vtt`);
@@ -127,10 +127,10 @@ export class TtsService {
     const duration = await this.getAudioDuration(audioPath);
     this.generateVtt(text, duration, vttPath);
     this.logger.log(`TTS 완료 (Chirp 3 HD ${this.chirpVoice}, ${this.chirpSpeed}배속): ${audioPath}`);
-    return { audioPath, vttPath };
+    return { audioPath, vttPath, voice: `chirp-${this.chirpVoice.split('-').pop()?.toLowerCase()}-${this.chirpSpeed}` };
   }
 
-  private async synthesizeWithOpenAI(text: string, uploadId: string, category: string): Promise<{ audioPath: string; vttPath: string }> {
+  private async synthesizeWithOpenAI(text: string, uploadId: string, category: string): Promise<{ audioPath: string; vttPath: string; voice?: string }> {
     const audioPath = path.join(this.outputDir, `${uploadId}.mp3`);
     const vttPath = path.join(this.outputDir, `${uploadId}.vtt`);
     const voice = this.openaiVoiceOverride ?? OPENAI_VOICES[category] ?? 'onyx';
@@ -180,10 +180,10 @@ export class TtsService {
     const duration = await this.getAudioDuration(audioPath);
     this.generateVtt(text, duration, vttPath);
     this.logger.log(`TTS 완료 (OpenAI gpt-4o-mini-tts, ${voice}): ${audioPath}`);
-    return { audioPath, vttPath };
+    return { audioPath, vttPath, voice: `openai-${voice}-${this.openaiSpeed}` };
   }
 
-  private async synthesizeWithElevenLabs(text: string, uploadId: string, category: string): Promise<{ audioPath: string; vttPath: string }> {
+  private async synthesizeWithElevenLabs(text: string, uploadId: string, category: string): Promise<{ audioPath: string; vttPath: string; voice?: string }> {
     const audioPath = path.join(this.outputDir, `${uploadId}.mp3`);
     const vttPath = path.join(this.outputDir, `${uploadId}.vtt`);
     const voiceId = ELEVENLABS_VOICES[category] ?? ELEVENLABS_VOICES['Funny Stories'];
@@ -227,10 +227,10 @@ export class TtsService {
     const duration = await this.getAudioDuration(audioPath);
     this.generateVtt(text, duration, vttPath);
     this.logger.log(`TTS 완료 (ElevenLabs ${voiceId.slice(0, 8)}..): ${audioPath}`);
-    return { audioPath, vttPath };
+    return { audioPath, vttPath, voice: 'elevenlabs' };
   }
 
-  private async synthesizeWithEdge(text: string, uploadId: string, category?: string): Promise<{ audioPath: string; vttPath: string }> {
+  private async synthesizeWithEdge(text: string, uploadId: string, category?: string): Promise<{ audioPath: string; vttPath: string; voice?: string }> {
     const audioPath = path.join(this.outputDir, `${uploadId}.mp3`);
     const vttPath = path.join(this.outputDir, `${uploadId}.vtt`);
 
@@ -257,10 +257,10 @@ export class TtsService {
     });
 
     this.logger.log(`TTS 완료 (Edge ${voice}): ${audioPath}`);
-    return { audioPath, vttPath };
+    return { audioPath, vttPath, voice: `edge-${voice}` };
   }
 
-  private async synthesizeWithGoogle(text: string, uploadId: string): Promise<{ audioPath: string; vttPath: string }> {
+  private async synthesizeWithGoogle(text: string, uploadId: string): Promise<{ audioPath: string; vttPath: string; voice?: string }> {
     const audioPath = path.join(this.outputDir, `${uploadId}.mp3`);
     const vttPath = path.join(this.outputDir, `${uploadId}.vtt`);
 
@@ -274,7 +274,7 @@ export class TtsService {
     const duration = await this.getAudioDuration(audioPath);
     this.generateVtt(text, duration, vttPath);
     this.logger.log(`TTS 완료 (Google Wavenet-D 남성): ${audioPath}`);
-    return { audioPath, vttPath };
+    return { audioPath, vttPath, voice: 'google-wavenet-d' };
   }
 
   private generateVtt(text: string, totalDuration: number, vttPath: string): void {

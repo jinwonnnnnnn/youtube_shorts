@@ -32,6 +32,9 @@ curl "https://youtube-shorts-jw.fly.dev/uploads?take=100"
 수집된 데이터에서 핵심 지표를 추출한다.
 
 **확인 항목:**
+- **급락 감지** (`/analytics`의 `regression`): 최근 3개 중앙값이 이전 10개의 50% 미만이면 원인 후보(`changed`: 그림체·목소리·대본 길이)부터 판단
+- **그림체·목소리 조합별 성과** (`variants`) — 한 번에 여러 요인을 바꾸지 말고 1개씩 실험
+- **에이전트 제안** (`proposals`) — 매일 04:00 KST Discord로도 전송됨. 사용자가 "제안 N번 적용해"라고 하면 해당 action 실행 + WORKLOG 기록
 - **시청 유지율** (`/analytics/performance`의 `avgViewPercentage`, `avgViewDurationSec`) — 100% 초과 = 반복 재생
 - **대본 길이 ↔ 유지율 ↔ 조회수** (`scriptChars`, `/analytics`의 `retentionSummary`: ≤260자 vs >260자)
 - 분석 에이전트가 낸 `retentionInsights`·`promptHints` — 이 지침이 다음 대본·후보 선별에 자동 주입되므로, 데이터와 맞는지 검토하고 틀렸으면 지적

@@ -20,6 +20,8 @@ model Upload {
   audioPath    String?
   errorMessage String?
   sourceUrl    String?      // 짤 원글 출처 (비전으로 추출한 실제 썰인 경우)
+  visualStyle  String?      // 실제 사용한 그림체 (cute / lineart-color-dark / dark-theme 폴백 …) — 실험 비교용
+  voice        String?      // 실제 사용한 TTS (openai-coral-1.2 / chirp-… / google-wavenet-d …) — 실험 비교용
   scheduledAt  DateTime
   uploadedAt   DateTime?
   createdAt    DateTime     @default(now())

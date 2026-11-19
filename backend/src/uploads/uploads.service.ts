@@ -24,6 +24,8 @@ export type UpdateUploadDto = Partial<{
   errorMessage: string;
   uploadedAt: Date;
   sourceUrl: string;
+  visualStyle: string;
+  voice: string;
 }>;
 
 @Injectable()

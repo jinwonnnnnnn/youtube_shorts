@@ -16,7 +16,19 @@ type VideoPerf = {
   avgViewPercentage?: number;   // 시청 유지율(%) — 100% 초과 = 반복 재생
   avgViewDurationSec?: number;  // 평균 시청 시간(초)
   scriptChars?: number;         // 대본 글자 수
+  visualStyle?: string | null;  // 실제 사용 그림체
+  voice?: string | null;        // 실제 사용 목소리
 };
+
+type VariantStats = { key: string; visualStyle: string; voice: string; count: number; medianViews: number };
+type Regression = {
+  recentMedian: number;
+  baselineMedian: number;
+  ratio: number;
+  recent: { title: string; views: number; visualStyle: string; voice: string }[];
+  changed: string[];
+};
+type AgentProposal = { title: string; reason: string; action: string };
 
 type BucketStats = {
   count: number;
@@ -52,6 +64,9 @@ type ChannelInsight = {
   promptHints: string;
   retentionInsights?: string[];
   retentionSummary?: RetentionSummary;
+  variants?: VariantStats[];
+  regression?: Regression | null;
+  proposals?: AgentProposal[];
   topCompetitors: CompetitorVideo[];
   competitorByCategory: Record<string, CompetitorVideo[]>;
   topVideos: VideoPerf[];
@@ -174,6 +189,69 @@ export function AnalyticsPage() {
               value={insight.topCategories[0]?.name ?? '—'}
               sub={insight.topCategories[0] ? `${insight.topCategories[0].avgViews.toLocaleString()}회 평균` : undefined}
             />
+          </div>
+        )}
+
+        {/* 급락 경보 — 분석 에이전트가 먼저 감지 */}
+        {insight?.regression && (
+          <div className="bg-red-950/40 border border-red-700/60 rounded-xl p-5">
+            <h2 className="text-sm font-semibold text-red-300 mb-2">📉 최근 조회수 급락 감지</h2>
+            <p className="text-sm text-zinc-200">
+              최근 {insight.regression.recent.length}개 중앙값 <b>{insight.regression.recentMedian.toLocaleString()}</b>회 vs 이전{' '}
+              <b>{insight.regression.baselineMedian.toLocaleString()}</b>회 ({Math.round(insight.regression.ratio * 100)}%)
+            </p>
+            {insight.regression.changed.length > 0 && (
+              <p className="text-xs text-red-200 mt-2">원인 후보: {insight.regression.changed.join(' · ')}</p>
+            )}
+            <ul className="mt-2 space-y-0.5">
+              {insight.regression.recent.map((v, i) => (
+                <li key={i} className="text-xs text-zinc-400">
+                  "{v.title}" {v.views.toLocaleString()}회 · {v.visualStyle} / {v.voice}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* 에이전트 제안 — 매일 04:00 분석 후 Discord로도 전송 */}
+        {insight?.proposals && insight.proposals.length > 0 && (
+          <div className="bg-zinc-900 border border-violet-700/50 rounded-xl p-5">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-sm font-semibold text-violet-300">🤖 에이전트 제안</h2>
+              <p className="text-xs text-zinc-600">승인: Claude Code에 "제안 N번 적용해"</p>
+            </div>
+            <ol className="space-y-3">
+              {insight.proposals.map((p, i) => (
+                <li key={i} className="bg-zinc-800/50 rounded-lg p-3">
+                  <p className="text-sm text-white font-medium">{i + 1}. {p.title}</p>
+                  <p className="text-xs text-zinc-400 mt-1">근거: {p.reason}</p>
+                  <code className="block text-xs text-violet-300 mt-1.5 break-all">{p.action}</code>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+
+        {/* 그림체·목소리 조합별 성과 */}
+        {insight?.variants && insight.variants.length > 0 && (
+          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
+            <h2 className="text-sm font-semibold text-zinc-300 mb-3">🧪 그림체 · 목소리 조합별 성과 <span className="text-xs text-zinc-600 font-normal">(업로드 1일+, 조회수 중앙값)</span></h2>
+            <div className="space-y-2">
+              {insight.variants.map((v) => {
+                const max = Math.max(...insight.variants!.map((x) => x.medianViews), 1);
+                return (
+                  <div key={v.key}>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className="text-zinc-300">{v.key} <span className="text-zinc-600">· {v.count}개</span></span>
+                      <span className="text-zinc-200 font-semibold">{v.medianViews.toLocaleString()}회</span>
+                    </div>
+                    <div className="h-1.5 bg-zinc-800 rounded">
+                      <div className="h-1.5 bg-violet-500 rounded" style={{ width: `${(v.medianViews / max) * 100}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -365,7 +443,7 @@ export function AnalyticsPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-zinc-800">
-                    {['#', '제목', '카테고리', '조회수', '일당', '좋아요율', '유지율', '평균 시청', '대본', '경과일'].map((h) => (
+                    {['#', '제목', '카테고리', '조회수', '일당', '좋아요율', '유지율', '평균 시청', '대본', '그림체 / 목소리', '경과일'].map((h) => (
                       <th key={h} className="px-3 py-2 text-left text-xs text-zinc-500 whitespace-nowrap">{h}</th>
                     ))}
                   </tr>
@@ -449,6 +527,9 @@ export function AnalyticsPage() {
                           ) : (
                             <span className="text-xs text-zinc-700">—</span>
                           )}
+                        </td>
+                        <td className="px-3 py-2.5 text-xs text-zinc-500 whitespace-nowrap">
+                          {v.visualStyle || v.voice ? `${v.visualStyle ?? '?'} / ${v.voice ?? '?'}` : '—'}
                         </td>
                         <td className="px-3 py-2.5 text-xs text-zinc-600 whitespace-nowrap">
                           {v.daysOld}일

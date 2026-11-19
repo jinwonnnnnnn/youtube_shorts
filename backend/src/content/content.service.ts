@@ -546,7 +546,7 @@ export class ContentService {
 ${WINNING_FORMULA}
 
 판단 기준(위 공식 우선, 아래 중 하나라도 강하면 선택): 웃김 / 반전·소름 / 감동·뭉클 / 의외의 사실 — "끝까지 보게 되는" 썰.
-오직 광고·정치·맛집홍보·단순정보 나열만 제외. 제목은 위 공식을 따라 지을 것.${analyticsBlock(analyticsHints)}${usedTitles.length > 0 ? `
+광고·정치·맛집홍보·단순정보 나열, 그리고 도박(토토·카지노·베팅)·마약·불법 소재는 제외 (광고 부적합·추천 불리). 제목은 위 공식을 따라 지을 것.${analyticsBlock(analyticsHints)}${usedTitles.length > 0 ? `
 
 ⛔ 아래는 이미 업로드했거나 업로드 대기 중인 썰입니다. **같은 이야기(같은 인물·같은 사건)면 출처·문장·제목이 달라도 절대 고르지 마세요.**
 ${usedTitles.slice(0, 80).map((t) => `- ${t}`).join('\n')}` : ''}

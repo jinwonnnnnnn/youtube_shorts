@@ -35,6 +35,9 @@ export class VideoService {
     fs.mkdirSync(this.outputDir, { recursive: true });
   }
 
+  // 직전 assemble에서 실제 사용한 비주얼 (일러스트 스타일 / pexels / dark-theme 폴백) — 업로드 기록·실험 비교용
+  lastVisualStyle = 'unknown';
+
   async assemble(options: VideoAssembleOptions): Promise<string> {
     const { audioPath, vttPath, title, category, uploadId, pexelsQuery, script, musicPath, scenePrompts } = options;
     const outputPath = path.join(this.outputDir, `${uploadId}.mp4`);
@@ -71,6 +74,7 @@ export class VideoService {
       ? await this.generateIllustrations(scenePrompts, uploadId)
       : [];
 
+    this.lastVisualStyle = illustrations.length > 0 ? this.illustration.currentStyle : footagePath ? 'pexels' : 'dark-theme';
     if (illustrations.length > 0) {
       this.logger.log(`AI 일러스트 ${illustrations.length}개 기반 프레임 생성 중...`);
       extractedBgFrames.push(...illustrations);

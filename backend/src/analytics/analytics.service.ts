@@ -5,6 +5,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { YoutubeService } from '../youtube/youtube.service';
 import { UploadsService } from '../uploads/uploads.service';
 import { summarizeRetention, SHORT_SCRIPT_MAX_CHARS, type RetentionSummary } from './retention-summary';
+import { detectRegression, summarizeVariants, type Regression, type VariantStats } from './experiments';
+import * as https from 'https';
 
 const BENCHMARK_QUERIES: Record<string, string[]> = {
   '웃긴썰':        ['웃긴썰 쇼츠', '공감썰 쇼츠', '직장 황당 실화', '알바 황당썰'],
@@ -26,6 +28,14 @@ export interface VideoPerformance {
   avgViewPercentage?: number;  // 평균 시청 비율(%) — YouTube Analytics, 재인증 전엔 없음
   avgViewDurationSec?: number; // 평균 시청 시간(초)
   scriptChars?: number;        // 대본 글자 수 — 길이↔유지율 분석용
+  visualStyle?: string | null; // 실제 사용한 그림체 (업로드 기록)
+  voice?: string | null;       // 실제 사용한 목소리 (업로드 기록)
+}
+
+export interface AgentProposal {
+  title: string;   // 무엇을 바꿀지
+  reason: string;  // 데이터 근거 (숫자)
+  action: string;  // 실행 방법 (설정 명령·코드 변경 등)
 }
 
 export interface CompetitorVideo {
@@ -44,6 +54,9 @@ export interface ChannelInsight {
   promptHints: string;
   retentionInsights: string[];     // 유지율·대본 길이 데이터 기반 발견 (분석 페이지 표시)
   retentionSummary: RetentionSummary;
+  variants: VariantStats[];        // 그림체·목소리 조합별 성과
+  regression: Regression | null;   // 최근 급락 감지 (원인 후보 포함)
+  proposals: AgentProposal[];      // 에이전트가 먼저 제안하는 개선안 (Discord로도 전송)
   analyzedAt: string;
   videoCount: number;
   avgViews: number;
@@ -75,9 +88,48 @@ export class AnalyticsService implements OnModuleInit {
   // 매일 04:00 KST (19:00 UTC) — 후보 생성(05:00 KST)·업로드(17:00 KST) 전에 최신 개선안을 만들어 두기 위함
   @Cron('0 19 * * *', { timeZone: 'UTC' })
   async scheduledAnalyze() {
-    await this.analyze().catch((e) =>
-      this.logger.warn(`정기 분석 실패: ${e.message}`),
-    );
+    const insight = await this.analyze().catch((e) => {
+      this.logger.warn(`정기 분석 실패: ${e.message}`);
+      return null;
+    });
+    if (insight) await this.reportToDiscord(insight).catch((e) => this.logger.warn(`분석 리포트 전송 실패: ${e.message}`));
+  }
+
+  // 매일 분석 후 에이전트가 먼저 제안 — 급락 경보 + 개선안 (사람이 먼저 알아채기 전에)
+  async reportToDiscord(insight: ChannelInsight): Promise<void> {
+    const webhookUrl = this.config.get<string>('DISCORD_WEBHOOK_URL');
+    if (!webhookUrl) return;
+    const r = insight.regression;
+    const lines: string[] = [];
+    if (r) {
+      lines.push(`⚠️ **최근 조회수 급락** — 최근 ${r.recent.length}개 중앙값 ${r.recentMedian} vs 이전 ${r.baselineMedian} (${Math.round(r.ratio * 100)}%)`);
+      if (r.changed.length) lines.push(`원인 후보: ${r.changed.join(' · ')}`);
+      lines.push('');
+    }
+    if (insight.proposals.length) {
+      lines.push('**에이전트 제안**');
+      insight.proposals.slice(0, 4).forEach((p, i) => lines.push(`${i + 1}. **${p.title}**\n   근거: ${p.reason}\n   실행: \`${p.action}\``));
+    }
+    if (!lines.length) return;
+    const payload = JSON.stringify({
+      embeds: [{
+        title: r ? '📉 채널 분석: 조치 필요' : '📊 채널 분석: 오늘의 제안',
+        description: lines.join('\n').slice(0, 3900),
+        color: r ? 0xff4444 : 0x7c5cff,
+        footer: { text: '분석 페이지에서 상세 확인 · 승인하면 Claude Code에 "제안 N번 적용해"' },
+      }],
+    });
+    await new Promise<void>((resolve) => {
+      const u = new URL(webhookUrl);
+      const req = https.request({ hostname: u.hostname, path: u.pathname + u.search, method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } },
+        (res) => { res.resume(); res.on('end', () => resolve()); });
+      req.setTimeout(10000, () => { req.destroy(); resolve(); });
+      req.on('error', () => resolve());
+      req.write(payload);
+      req.end();
+    });
+    this.logger.log(`분석 리포트 Discord 전송 (급락 ${r ? 'O' : 'X'}, 제안 ${insight.proposals.length}개)`);
   }
 
   async analyze(): Promise<ChannelInsight> {
@@ -123,6 +175,8 @@ export class AnalyticsService implements OnModuleInit {
           avgViewPercentage: retention[u.youtubeId!]?.avgViewPercentage,
           avgViewDurationSec: retention[u.youtubeId!]?.avgViewDurationSec,
           scriptChars: u.script ? u.script.length : undefined,
+          visualStyle: u.visualStyle,
+          voice: u.voice,
         };
       });
 
@@ -190,11 +244,24 @@ export class AnalyticsService implements OnModuleInit {
     const live = performances.filter((v) => v.views > 0);
     const sorted = [...live].sort((a, b) => b.viewsPerDay - a.viewsPerDay);
     const retentionSummary = summarizeRetention(live);
+    const variants = summarizeVariants(live);
+    const regression = detectRegression(live);
+    const variantSection = variants.length
+      ? `### 그림체 / 목소리 조합별 성과 (업로드 1일 이상, 조회수 중앙값)
+${variants.map((v) => `- ${v.key}: ${v.count}개, 중앙값 ${v.medianViews.toLocaleString()}회`).join('\n')}`
+      : '';
+    const regressionSection = regression
+      ? `### ⚠️ 급락 감지
+최근 ${regression.recent.length}개 중앙값 ${regression.recentMedian} vs 이전 ${regression.baselineMedian} (${Math.round(regression.ratio * 100)}%)
+최근 영상: ${regression.recent.map((v) => `"${v.title}" ${v.views}회 [${v.visualStyle} / ${v.voice}]`).join(', ')}
+달라진 요인(원인 후보): ${regression.changed.join(' · ') || '기록된 요인 변화 없음 → 소재·제목 문제 의심'}`
+      : '';
     const fmt = (v: VideoPerformance, i: number) =>
       `${i + 1}. "${v.title}"
      조회수 ${v.views.toLocaleString()} | 일당 ${v.viewsPerDay}/일 | 좋아요율 ${v.engagementRate}% | ${v.daysOld}일 경과` +
       (v.avgViewPercentage != null ? ` | 시청유지율 ${v.avgViewPercentage}% (평균 ${v.avgViewDurationSec}초)` : ' | 유지율 미집계') +
-      (v.scriptChars ? ` | 대본 ${v.scriptChars}자` : '');
+      (v.scriptChars ? ` | 대본 ${v.scriptChars}자` : '') +
+      (v.visualStyle || v.voice ? ` | ${v.visualStyle ?? '?'} / ${v.voice ?? '?'}` : '');
     const b = (x: RetentionSummary['shortScripts']) =>
       x.count ? `${x.count}개 — 유지율 ${x.avgViewPercentage ?? '-'}%, 평균 시청 ${x.avgViewDurationSec ?? '-'}초, 평균 조회수 ${x.avgViews?.toLocaleString() ?? '-'}` : '데이터 없음';
 
@@ -208,6 +275,10 @@ export class AnalyticsService implements OnModuleInit {
 - 짧은 대본(≤${SHORT_SCRIPT_MAX_CHARS}자): ${b(retentionSummary.shortScripts)}
 - 긴 대본(>${SHORT_SCRIPT_MAX_CHARS}자): ${b(retentionSummary.longScripts)}
 (유지율 100% 초과 = 반복 재생. Shorts는 첫 1~2초 스와이프율이 확산을 좌우하나 API로는 제공 안 됨)
+
+${variantSection}
+
+${regressionSection}
 
 ### 일당조회수 TOP 7
 ${sorted.slice(0, 7).map(fmt).join('\n')}
@@ -239,8 +310,14 @@ ${compSection || '검색 결과 없음'}
 첫 문장 훅(금지 도입부: "나 오늘 ~ 봤는데" 등), 180~260자(25~40초), 상황→갈등→반전, 고정 아웃트로("공감되면 좋아요~") 금지, 제목에 "결말 충격"류 금지.
 데이터가 규칙 변경을 강하게 지지하면 retentionInsights에 근거(숫자)와 함께 "규칙 변경 제안"으로 적을 것.
 
+ ## 바꿀 수 있는 설정 (제안의 action에 그대로 쓸 것)
+- 그림체: \`fly secrets set ILLUSTRATION_STYLE=<cute|webtoon|photoreal|lineart-face|lineart-face-dark|lineart-color-dark|lineart-color-light> -a youtube-shorts-jw\`
+- 목소리: \`fly secrets set TTS_PRIMARY=<openai|chirp>\`, \`OPENAI_TTS_VOICE=<coral|nova|…>\`, \`OPENAI_TTS_SPEED=<1.0~1.3>\`, \`CHIRP_VOICE=ko-KR-Chirp3-HD-<Aoede|Charon|…>\`
+- 그 외(대본 규칙·소재 필터·업로드 횟수)는 코드 변경 → action에 "코드: …"로 적을 것
+
 **분석 요청:**
-0. 시청 유지율·평균 시청 시간·대본 길이와 조회수의 관계 — 상위/하위 영상의 차이가 무엇인지 숫자로
+0. 급락이 감지됐다면 원인을 가장 먼저 판단하고, 되돌릴지/유지할지 proposals 1번으로 제안. 한 번에 여러 요인을 바꾸지 말고 1개씩 실험하도록 제안
+0-1. 시청 유지율·평균 시청 시간·대본 길이와 조회수의 관계 — 상위/하위 영상의 차이가 무엇인지 숫자로
 1. 내 채널에서 일당조회수·좋아요율 기준으로 어떤 카테고리/패턴이 잘 되는지
 2. 경쟁 채널 상위 영상의 제목 공식 (숫자, 감탄사, 질문형, 키워드 등)
 3. 즉시 제작 가능한 구체적인 영상 주제 5가지 (제목까지 완성해서 제시)
@@ -251,6 +328,7 @@ JSON으로만 응답하세요:
   "titlePatterns": ["검증된 제목 패턴 4~5가지"],
   "contentRecommendations": ["데이터 기반 구체적 개선 전략 4~6가지"],
   "recommendedTopics": ["즉시 제작 가능한 완성된 제목 5개 (카테고리 prefix 포함, 예: '[웃긴썰] 퇴근길 지하철에서 생긴 일 실화임?? 결말 충격 😂 #Shorts')"],
+  "proposals": [{"title": "무엇을 바꿀지 (한 줄)", "reason": "데이터 근거 — 숫자 필수", "action": "위 설정 명령 또는 '코드: …'"}],
   "retentionInsights": ["유지율·대본 길이·시청 시간 데이터에서 찾은 발견 3~4가지 — 반드시 숫자 근거 포함"],
   "promptHints": "대본을 쓰는 AI에게 줄 핵심 지침 3~4문장 — 위 대본 규칙 안에서 훅·전개·펀치라인·제목을 어떻게 쓸지 데이터 근거로. 실제 썰을 각색하는 경우에도 적용 가능하게"
 }`;
@@ -285,6 +363,9 @@ JSON으로만 응답하세요:
       promptHints: json.promptHints ?? '',
       retentionInsights: json.retentionInsights ?? [],
       retentionSummary,
+      variants,
+      regression,
+      proposals: Array.isArray(json.proposals) ? json.proposals.slice(0, 5) : [],
       analyzedAt: new Date().toISOString(),
       videoCount: live.length,
       avgViews: Math.round(avgViews),

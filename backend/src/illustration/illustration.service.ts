@@ -61,7 +61,7 @@ export class IllustrationService {
   // gpt-image-1.5 기본 (gpt-image-1은 OpenAI에서 퇴역됨), 환경변수로 전환 가능
   private readonly model: string;
   private readonly quality: string;
-  // 운영 그림체 (11/18 사용자 요청: 선화 + 색, 어두운 배경). 되돌리기: fly secrets set ILLUSTRATION_STYLE=cute
+  // 운영 그림체 — 11/20 파스텔(cute) 복귀: 선화 3연속 급락(78·249·45뷰 vs 파스텔 922~1,356). 실험은 ILLUSTRATION_STYLE로 되돌리기: fly secrets set ILLUSTRATION_STYLE=cute
   private readonly defaultStyle: string;
 
   constructor(private readonly config: ConfigService) {
@@ -69,8 +69,12 @@ export class IllustrationService {
     this.model = config.get('OPENAI_IMAGE_MODEL', 'gpt-image-1.5');
     // gpt-image-1 비용/품질 균형 (low/medium/high) — 웹툰엔 medium 충분
     this.quality = config.get('OPENAI_IMAGE_QUALITY', 'medium');
-    const style = config.get<string>('ILLUSTRATION_STYLE', 'lineart-color-dark');
-    this.defaultStyle = STYLE_PRESETS[style] ? style : 'lineart-color-dark';
+    const style = config.get<string>('ILLUSTRATION_STYLE', 'cute');
+    this.defaultStyle = STYLE_PRESETS[style] ? style : 'cute';
+  }
+
+  get currentStyle(): string {
+    return this.defaultStyle;
   }
 
   get enabled(): boolean {

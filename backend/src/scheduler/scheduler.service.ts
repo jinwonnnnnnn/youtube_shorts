@@ -235,8 +235,8 @@ export class SchedulerService {
       this.agentEvents.emit('production', 'working', '음성 합성 시작...', { category: generated.category });
       const ttsLabel = 'OpenAI TTS';
       this.logger.log(`[2/4] ${ttsLabel} - 음성 합성 중...`);
-      const { audioPath, vttPath } = await this.tts.synthesize(generated.script, upload.id, generated.category);
-      upload = await this.uploads.updateStatus(upload.id, UploadStatus.AUDIO_GENERATED, { audioPath });
+      const { audioPath, vttPath, voice } = await this.tts.synthesize(generated.script, upload.id, generated.category);
+      upload = await this.uploads.updateStatus(upload.id, UploadStatus.AUDIO_GENERATED, { audioPath, voice });
       this.agentEvents.emit('production', 'working', 'Pexels 영상 소재 검색 중...', { category: generated.category });
 
       this.logger.log('[3/4] FFmpeg - 영상 조립 중...');
@@ -266,7 +266,7 @@ export class SchedulerService {
         musicPath,
         scenePrompts,
       });
-      upload = await this.uploads.updateStatus(upload.id, UploadStatus.VIDEO_ASSEMBLED, { videoPath });
+      upload = await this.uploads.updateStatus(upload.id, UploadStatus.VIDEO_ASSEMBLED, { videoPath, visualStyle: this.video.lastVisualStyle });
       this.agentEvents.emit('production', 'done', '영상 조립 완료! YouTube 업로드 중...', { category: generated.category });
 
       // ── 수익화연구자 에이전트 ──
@@ -426,8 +426,8 @@ export class SchedulerService {
 
       // ── TTS 재합성 ──
       this.agentEvents.emit('production', 'working', `재시도: 음성 합성 중...`, { category: upload.category });
-      const { audioPath, vttPath } = await this.tts.synthesize(upload.script, uploadId);
-      await this.uploads.updateStatus(uploadId, UploadStatus.AUDIO_GENERATED, { audioPath });
+      const { audioPath, vttPath, voice } = await this.tts.synthesize(upload.script, uploadId);
+      await this.uploads.updateStatus(uploadId, UploadStatus.AUDIO_GENERATED, { audioPath, voice });
 
       // ── 영상 재조립 ──
       this.agentEvents.emit('production', 'working', `재시도: 영상 조립 중...`, { category: upload.category });
@@ -439,7 +439,7 @@ export class SchedulerService {
         uploadId,
         pexelsQuery,
       });
-      await this.uploads.updateStatus(uploadId, UploadStatus.VIDEO_ASSEMBLED, { videoPath });
+      await this.uploads.updateStatus(uploadId, UploadStatus.VIDEO_ASSEMBLED, { videoPath, visualStyle: this.video.lastVisualStyle });
 
       // ── YouTube 재업로드 ──
       this.agentEvents.emit('monetization', 'working', `재시도: YouTube 업로드 중...`, { category: upload.category });

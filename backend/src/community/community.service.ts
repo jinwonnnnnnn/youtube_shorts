@@ -323,7 +323,7 @@ export class CommunityService {
   }
 
   private isJunk(s: string): boolean {
-    return /(대통령|김건희|윤석열|이재명|국민의힘|민주당|구속|검찰|선거|국회의원|속보|코인|주식|부동산|야동|섹스|음란|포르노)/.test(s);
+    return /(대통령|김건희|윤석열|이재명|국민의힘|민주당|구속|검찰|선거|국회의원|속보|코인|주식|부동산|야동|섹스|음란|포르노|토토|도박|카지노|베팅|배팅|불법|마약)/.test(s);
   }
 
   // 검색 API 통합 — Brave → Serper → Google Custom Search 순으로 시도
