@@ -310,7 +310,12 @@ ${compSection || '검색 결과 없음'}
 첫 문장 훅(금지 도입부: "나 오늘 ~ 봤는데" 등), 180~260자(25~40초), 상황→갈등→반전, 고정 아웃트로("공감되면 좋아요~") 금지, 제목에 "결말 충격"류 금지.
 데이터가 규칙 변경을 강하게 지지하면 retentionInsights에 근거(숫자)와 함께 "규칙 변경 제안"으로 적을 것.
 
- ## 바꿀 수 있는 설정 (제안의 action에 그대로 쓸 것)
+## 현재 적용 중인 설정 (이미 적용된 것은 제안하지 말 것)
+- 그림체: ${this.config.get('ILLUSTRATION_STYLE', 'cute')} / 목소리: ${this.config.get('TTS_PRIMARY', 'openai') === 'chirp' ? `chirp ${this.config.get('CHIRP_VOICE', 'ko-KR-Chirp3-HD-Aoede')}` : `openai ${this.config.get('OPENAI_TTS_VOICE', 'coral')} ${this.config.get('OPENAI_TTS_SPEED', '1.2')}배속`}
+- 대본 180~260자 규칙은 11/15부터 이미 적용 중, 제목 금지어("결말 충격"류)도 이미 적용 중 — 과거 영상의 패턴을 근거로 이미 있는 규칙을 다시 제안하지 말 것
+(기본값은 illustration.service.ts·tts.service.ts와 동일하게 유지할 것)
+
+## 바꿀 수 있는 설정 (제안의 action에 그대로 쓸 것)
 - 그림체: \`fly secrets set ILLUSTRATION_STYLE=<cute|webtoon|photoreal|lineart-face|lineart-face-dark|lineart-color-dark|lineart-color-light> -a youtube-shorts-jw\`
 - 목소리: \`fly secrets set TTS_PRIMARY=<openai|chirp>\`, \`OPENAI_TTS_VOICE=<coral|nova|…>\`, \`OPENAI_TTS_SPEED=<1.0~1.3>\`, \`CHIRP_VOICE=ko-KR-Chirp3-HD-<Aoede|Charon|…>\`
 - 그 외(대본 규칙·소재 필터·업로드 횟수)는 코드 변경 → action에 "코드: …"로 적을 것
