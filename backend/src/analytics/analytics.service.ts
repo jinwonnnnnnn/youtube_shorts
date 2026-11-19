@@ -5,7 +5,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { YoutubeService } from '../youtube/youtube.service';
 import { UploadsService } from '../uploads/uploads.service';
 import { summarizeRetention, SHORT_SCRIPT_MAX_CHARS, type RetentionSummary } from './retention-summary';
-import { detectRegression, summarizeVariants, type Regression, type VariantStats } from './experiments';
+import { detectRegression, isAlreadyApplied, revertedFactors, summarizeVariants, type CurrentSettings, type Regression, type VariantStats } from './experiments';
 import * as https from 'https';
 
 const BENCHMARK_QUERIES: Record<string, string[]> = {
@@ -55,7 +55,7 @@ export interface ChannelInsight {
   retentionInsights: string[];     // 유지율·대본 길이 데이터 기반 발견 (분석 페이지 표시)
   retentionSummary: RetentionSummary;
   variants: VariantStats[];        // 그림체·목소리 조합별 성과
-  regression: Regression | null;   // 최근 급락 감지 (원인 후보 포함)
+  regression: (Regression & { fixApplied: string[] }) | null; // 최근 급락 감지 (원인 후보 + 이미 조치된 요인)
   proposals: AgentProposal[];      // 에이전트가 먼저 제안하는 개선안 (Discord로도 전송)
   analyzedAt: string;
   videoCount: number;
@@ -104,6 +104,7 @@ export class AnalyticsService implements OnModuleInit {
     if (r) {
       lines.push(`⚠️ **최근 조회수 급락** — 최근 ${r.recent.length}개 중앙값 ${r.recentMedian} vs 이전 ${r.baselineMedian} (${Math.round(r.ratio * 100)}%)`);
       if (r.changed.length) lines.push(`원인 후보: ${r.changed.join(' · ')}`);
+      if (r.fixApplied.length) lines.push(`✅ 이미 조치됨: ${r.fixApplied.join(' · ')} — 새 영상 결과 대기 중`);
       lines.push('');
     }
     if (insight.proposals.length) {
@@ -113,9 +114,9 @@ export class AnalyticsService implements OnModuleInit {
     if (!lines.length) return;
     const payload = JSON.stringify({
       embeds: [{
-        title: r ? '📉 채널 분석: 조치 필요' : '📊 채널 분석: 오늘의 제안',
+        title: r ? (r.fixApplied.length ? '📉 급락 — 조치 적용됨, 결과 대기' : '📉 채널 분석: 조치 필요') : '📊 채널 분석: 오늘의 제안',
         description: lines.join('\n').slice(0, 3900),
-        color: r ? 0xff4444 : 0x7c5cff,
+        color: r ? (r.fixApplied.length ? 0xffaa33 : 0xff4444) : 0x7c5cff,
         footer: { text: '분석 페이지에서 상세 확인 · 승인하면 Claude Code에 "제안 N번 적용해"' },
       }],
     });
@@ -245,7 +246,24 @@ export class AnalyticsService implements OnModuleInit {
     const sorted = [...live].sort((a, b) => b.viewsPerDay - a.viewsPerDay);
     const retentionSummary = summarizeRetention(live);
     const variants = summarizeVariants(live);
-    const regression = detectRegression(live);
+    // 현재 운영 설정 — 기본값은 illustration.service.ts·tts.service.ts와 동일하게 유지
+    const cfg = (k: string, d: string) => String(this.config.get(k) ?? d);
+    const current: CurrentSettings = {
+      visualStyle: cfg('ILLUSTRATION_STYLE', 'cute'),
+      voice: cfg('TTS_PRIMARY', 'openai') === 'chirp'
+        ? `chirp-${cfg('CHIRP_VOICE', 'ko-KR-Chirp3-HD-Aoede').split('-').pop()!.toLowerCase()}-${cfg('CHIRP_SPEED', '1.1')}`
+        : `openai-${cfg('OPENAI_TTS_VOICE', 'coral')}-${cfg('OPENAI_TTS_SPEED', '1.2')}`,
+      secrets: {
+        ILLUSTRATION_STYLE: cfg('ILLUSTRATION_STYLE', 'cute'),
+        TTS_PRIMARY: cfg('TTS_PRIMARY', 'openai'),
+        OPENAI_TTS_VOICE: cfg('OPENAI_TTS_VOICE', 'coral'),
+        OPENAI_TTS_SPEED: cfg('OPENAI_TTS_SPEED', '1.2'),
+        CHIRP_VOICE: cfg('CHIRP_VOICE', 'ko-KR-Chirp3-HD-Aoede'),
+        CHIRP_SPEED: cfg('CHIRP_SPEED', '1.1'),
+      },
+    };
+    const reg = detectRegression(live);
+    const regression = reg ? { ...reg, fixApplied: revertedFactors(reg, current) } : null;
     const variantSection = variants.length
       ? `### 그림체 / 목소리 조합별 성과 (업로드 1일 이상, 조회수 중앙값)
 ${variants.map((v) => `- ${v.key}: ${v.count}개, 중앙값 ${v.medianViews.toLocaleString()}회`).join('\n')}`
@@ -254,7 +272,8 @@ ${variants.map((v) => `- ${v.key}: ${v.count}개, 중앙값 ${v.medianViews.toLo
       ? `### ⚠️ 급락 감지
 최근 ${regression.recent.length}개 중앙값 ${regression.recentMedian} vs 이전 ${regression.baselineMedian} (${Math.round(regression.ratio * 100)}%)
 최근 영상: ${regression.recent.map((v) => `"${v.title}" ${v.views}회 [${v.visualStyle} / ${v.voice}]`).join(', ')}
-달라진 요인(원인 후보): ${regression.changed.join(' · ') || '기록된 요인 변화 없음 → 소재·제목 문제 의심'}`
+달라진 요인(원인 후보): ${regression.changed.join(' · ') || '기록된 요인 변화 없음 → 소재·제목 문제 의심'}${regression.fixApplied.length ? `
+✅ 이미 조치됨: ${regression.fixApplied.join(' · ')} → 새 영상 데이터 대기 중. 되돌리기 제안 금지, 대신 복귀 후 2~3편 결과를 보고 판단할 기준을 제안` : ''}`
       : '';
     const fmt = (v: VideoPerformance, i: number) =>
       `${i + 1}. "${v.title}"
@@ -312,6 +331,7 @@ ${compSection || '검색 결과 없음'}
 
 ## 현재 적용 중인 설정 (이미 적용된 것은 제안하지 말 것)
 - 그림체: ${this.config.get('ILLUSTRATION_STYLE', 'cute')} / 목소리: ${this.config.get('TTS_PRIMARY', 'openai') === 'chirp' ? `chirp ${this.config.get('CHIRP_VOICE', 'ko-KR-Chirp3-HD-Aoede')}` : `openai ${this.config.get('OPENAI_TTS_VOICE', 'coral')} ${this.config.get('OPENAI_TTS_SPEED', '1.2')}배속`}
+- 자동 업로드는 Funny Stories 1개/일, 매일 17:00 KST 고정 (이거누구잘못임?·유익한영상은 이미 자동 스케줄 제외)
 - 대본 180~260자 규칙은 11/15부터 이미 적용 중, 제목 금지어("결말 충격"류)도 이미 적용 중 — 과거 영상의 패턴을 근거로 이미 있는 규칙을 다시 제안하지 말 것
 (기본값은 illustration.service.ts·tts.service.ts와 동일하게 유지할 것)
 
@@ -370,7 +390,10 @@ JSON으로만 응답하세요:
       retentionSummary,
       variants,
       regression,
-      proposals: Array.isArray(json.proposals) ? json.proposals.slice(0, 5) : [],
+      // LLM이 이미 적용된 설정을 재제안하는 경우가 확인됨(11/20) → 코드로 제거
+      proposals: (Array.isArray(json.proposals) ? json.proposals : [])
+        .filter((p) => p && typeof p.action === 'string' && !isAlreadyApplied(p.action, current))
+        .slice(0, 5),
       analyzedAt: new Date().toISOString(),
       videoCount: live.length,
       avgViews: Math.round(avgViews),

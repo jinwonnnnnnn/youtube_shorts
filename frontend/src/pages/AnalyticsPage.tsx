@@ -27,6 +27,7 @@ type Regression = {
   ratio: number;
   recent: { title: string; views: number; visualStyle: string; voice: string }[];
   changed: string[];
+  fixApplied?: string[];
 };
 type AgentProposal = { title: string; reason: string; action: string };
 
@@ -202,6 +203,9 @@ export function AnalyticsPage() {
             </p>
             {insight.regression.changed.length > 0 && (
               <p className="text-xs text-red-200 mt-2">원인 후보: {insight.regression.changed.join(' · ')}</p>
+            )}
+            {insight.regression.fixApplied && insight.regression.fixApplied.length > 0 && (
+              <p className="text-xs text-amber-300 mt-1">✅ 이미 조치됨: {insight.regression.fixApplied.join(' · ')} — 새 영상 결과 대기 중</p>
             )}
             <ul className="mt-2 space-y-0.5">
               {insight.regression.recent.map((v, i) => (

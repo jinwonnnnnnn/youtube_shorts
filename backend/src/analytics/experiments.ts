@@ -100,3 +100,32 @@ export function detectRegression(
     changed,
   };
 }
+
+// ─── 이미 조치된 변경 판별 (LLM이 프롬프트 지시를 무시하고 재제안하는 문제 → 코드로 거름) ───
+
+export interface CurrentSettings {
+  visualStyle: string;              // 현재 운영 그림체
+  voice: string;                    // 현재 운영 목소리 라벨 (TTS가 기록하는 형식과 동일)
+  secrets: Record<string, string>;  // 현재 설정값 (fly secrets 키 → 값, 기본값 포함)
+}
+
+// 급락 원인 요인(그림체·목소리) 중 이미 급락 이전 값으로 되돌려진 것
+export function revertedFactors(r: Regression, current: CurrentSettings): string[] {
+  const out: string[] = [];
+  for (const c of r.changed) {
+    const m = c.match(/^(그림체|목소리): (.+) → (.+)$/);
+    if (!m) continue;
+    const [, label, before] = m;
+    const now = label === '그림체' ? current.visualStyle : current.voice;
+    if (now === before) out.push(`${label} ${before}로 복귀됨`);
+  }
+  return out;
+}
+
+// 제안의 action이 `fly secrets set K=V …`이고 모든 K=V가 이미 현재값이면 중복 제안
+export function isAlreadyApplied(action: string, current: CurrentSettings): boolean {
+  if (!/fly secrets set/.test(action)) return false;
+  const pairs = [...action.matchAll(/([A-Z][A-Z0-9_]+)=([^\s`'"]+)/g)];
+  if (!pairs.length) return false;
+  return pairs.every(([, k, v]) => (current.secrets[k] ?? '').toLowerCase() === v.toLowerCase());
+}

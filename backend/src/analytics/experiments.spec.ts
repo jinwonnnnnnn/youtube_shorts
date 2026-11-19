@@ -42,3 +42,25 @@ test('그림체/목소리 조합별 중앙값 — 파스텔+coral이 선화+chir
   assert.ok(cute!.medianViews > line!.medianViews * 3, `${cute!.medianViews} vs ${line!.medianViews}`);
   assert.ok(!s.some((x) => x.key === '? / ?'), '기록 없는 과거 영상은 조합 비교에서 제외');
 });
+
+import { revertedFactors, isAlreadyApplied, type CurrentSettings } from './experiments.ts';
+
+const NOW_SETTINGS: CurrentSettings = {
+  visualStyle: 'cute',
+  voice: 'openai-coral-1.2',
+  secrets: { ILLUSTRATION_STYLE: 'cute', TTS_PRIMARY: 'openai', OPENAI_TTS_VOICE: 'coral', OPENAI_TTS_SPEED: '1.2' },
+};
+
+test('11/20 상황: 급락 원인(그림체·목소리)이 이미 복귀됐음을 인식', () => {
+  const r = detectRegression(REAL, { recent: 2 })!;
+  const done = revertedFactors(r, NOW_SETTINGS);
+  assert.ok(done.some((d) => d.startsWith('그림체 cute')), done.join(' | '));
+  assert.ok(done.some((d) => d.startsWith('목소리 openai-coral-1.2')), done.join(' | '));
+});
+
+test('이미 적용된 설정 제안은 중복으로 판별, 새 값 제안은 통과', () => {
+  assert.ok(isAlreadyApplied('fly secrets set ILLUSTRATION_STYLE=cute -a youtube-shorts-jw', NOW_SETTINGS));
+  assert.ok(isAlreadyApplied('fly secrets set TTS_PRIMARY=openai OPENAI_TTS_VOICE=coral OPENAI_TTS_SPEED=1.2 -a youtube-shorts-jw', NOW_SETTINGS));
+  assert.ok(!isAlreadyApplied('fly secrets set OPENAI_TTS_SPEED=1.1 -a youtube-shorts-jw', NOW_SETTINGS));
+  assert.ok(!isAlreadyApplied('코드: 제목 금지어 추가', NOW_SETTINGS));
+});
