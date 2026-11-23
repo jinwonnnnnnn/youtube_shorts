@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
+import { DailyTrafficChart, VideoViewsChart, SERIES, type DailyPoint, type ChannelEvent } from '../components/Charts';
 
 type VideoPerf = {
   youtubeId: string;
@@ -30,6 +31,10 @@ type Regression = {
   fixApplied?: string[];
 };
 type AgentProposal = { title: string; reason: string; action: string };
+type ChangePoint = {
+  date: string; beforeAvg: number; afterAvg: number; ratio: number;
+  bySource: Record<'shorts' | 'search' | 'channel' | 'other', { before: number; after: number }>;
+};
 
 type BucketStats = {
   count: number;
@@ -68,6 +73,9 @@ type ChannelInsight = {
   variants?: VariantStats[];
   regression?: Regression | null;
   proposals?: AgentProposal[];
+  dailySeries?: DailyPoint[];
+  changePoint?: ChangePoint | null;
+  events?: ChannelEvent[];
   topCompetitors: CompetitorVideo[];
   competitorByCategory: Record<string, CompetitorVideo[]>;
   topVideos: VideoPerf[];
@@ -190,6 +198,51 @@ export function AnalyticsPage() {
               value={insight.topCategories[0]?.name ?? '—'}
               sub={insight.topCategories[0] ? `${insight.topCategories[0].avgViews.toLocaleString()}회 평균` : undefined}
             />
+          </div>
+        )}
+
+        {/* 📈 차트: 일별 조회수(유입 경로) + 영상별 조회수 — 운영 변경 이벤트 표시 */}
+        {insight && (
+          <div className="grid lg:grid-cols-2 gap-6">
+            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
+              <h2 className="text-sm font-semibold text-zinc-200">📈 일별 조회수 · 유입 경로</h2>
+              <p className="text-xs text-zinc-600 mb-3">최근 60일 · 점선 = 운영 변경 · 빨간선 = 하락 시작 · 최근 2~3일은 집계 지연</p>
+              <DailyTrafficChart data={insight.dailySeries ?? []} events={insight.events ?? []} changeDate={insight.changePoint?.date} />
+              {insight.changePoint && (
+                <div className="mt-3 text-xs bg-red-950/30 border border-red-900/50 rounded-lg p-3 text-zinc-300">
+                  <b className="text-red-300">{insight.changePoint.date}부터 하락</b> — 일평균 {insight.changePoint.beforeAvg.toLocaleString()} → {insight.changePoint.afterAvg.toLocaleString()} ({Math.round(insight.changePoint.ratio * 100)}%)
+                  <div className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-0.5 text-zinc-400">
+                    {(Object.keys(SERIES) as (keyof typeof SERIES)[]).map((k) => (
+                      <span key={k} className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-sm" style={{ background: SERIES[k].color }} />
+                        {SERIES[k].label}: {insight.changePoint!.bySource[k].before.toLocaleString()} → {insight.changePoint!.bySource[k].after.toLocaleString()}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
+              <h2 className="text-sm font-semibold text-zinc-200">📊 영상별 조회수</h2>
+              <p className="text-xs text-zinc-600 mb-3">업로드일 순 · 막대에 마우스를 올리면 그림체·목소리·유지율</p>
+              <VideoViewsChart
+                events={insight.events ?? []}
+                videos={[...performances]
+                  .map((v) => ({ ...v, d: new Date(v.uploadedAt) }))
+                  .filter((v) => !isNaN(+v.d))
+                  .sort((a, b) => +a.d - +b.d)
+                  .slice(-30)
+                  .map((v) => ({
+                    date: v.d.toISOString().slice(0, 10),
+                    title: v.title,
+                    views: v.views,
+                    detail: [
+                      v.visualStyle || v.voice ? `${v.visualStyle ?? '?'} / ${v.voice ?? '?'}` : null,
+                      v.avgViewPercentage != null ? `유지율 ${v.avgViewPercentage}%` : null,
+                    ].filter(Boolean).join(' · ') || undefined,
+                  }))}
+              />
+            </div>
           </div>
         )}
 

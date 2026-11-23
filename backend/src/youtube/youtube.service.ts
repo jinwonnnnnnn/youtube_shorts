@@ -200,6 +200,28 @@ export class YoutubeService {
     return result;
   }
 
+  // 채널 일별 조회수 × 유입 경로 (YouTube Analytics) — rows: [day, insightTrafficSourceType, views]
+  // 스코프 yt-analytics.readonly 필요. 실패 시 [] (분석은 계속)
+  async getChannelDailyBySource(days = 60): Promise<[string, string, number][]> {
+    const analytics = google.youtubeAnalytics({ version: 'v2', auth: this.oauth2Client });
+    const end = new Date();
+    const start = new Date(end.getTime() - days * 86400000);
+    try {
+      const res = await analytics.reports.query({
+        ids: 'channel==MINE',
+        startDate: start.toISOString().slice(0, 10),
+        endDate: end.toISOString().slice(0, 10),
+        metrics: 'views',
+        dimensions: 'day,insightTrafficSourceType',
+        sort: 'day',
+      });
+      return (res.data.rows ?? []).map((r) => [String(r[0]), String(r[1]), Number(r[2])] as [string, string, number]);
+    } catch (e: any) {
+      this.logger.warn(`유입 경로 조회 실패: ${String(e?.response?.data?.error?.message ?? e?.message ?? e).slice(0, 150)}`);
+      return [];
+    }
+  }
+
   async setThumbnail(videoId: string, thumbnailPath: string): Promise<void> {
     try {
       await this.youtube.thumbnails.set({

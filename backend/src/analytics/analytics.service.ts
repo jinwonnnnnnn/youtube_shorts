@@ -7,6 +7,8 @@ import { UploadsService } from '../uploads/uploads.service';
 import { summarizeRetention, SHORT_SCRIPT_MAX_CHARS, type RetentionSummary } from './retention-summary';
 import { detectRegression, isAlreadyApplied, revertedFactors, summarizeVariants, type CurrentSettings, type Regression, type VariantStats } from './experiments';
 import * as https from 'https';
+import { detectChangePoint, toDailySeries, type ChangePoint, type DailyPoint } from './traffic';
+import { CHANNEL_EVENTS, type ChannelEvent } from './events';
 
 const BENCHMARK_QUERIES: Record<string, string[]> = {
   '웃긴썰':        ['웃긴썰 쇼츠', '공감썰 쇼츠', '직장 황당 실화', '알바 황당썰'],
@@ -57,6 +59,9 @@ export interface ChannelInsight {
   variants: VariantStats[];        // 그림체·목소리 조합별 성과
   regression: (Regression & { fixApplied: string[] }) | null; // 최근 급락 감지 (원인 후보 + 이미 조치된 요인)
   proposals: AgentProposal[];      // 에이전트가 먼저 제안하는 개선안 (Discord로도 전송)
+  dailySeries: DailyPoint[];       // 채널 일별 조회수 × 유입 경로 (최근 60일) — 차트용
+  changePoint: ChangePoint | null; // 채널 조회수 하락 시작일 + 경로별 변화
+  events: ChannelEvent[];          // 운영 변경 이벤트 (차트 표시·하락 시점 대조)
   analyzedAt: string;
   videoCount: number;
   avgViews: number;
@@ -105,6 +110,11 @@ export class AnalyticsService implements OnModuleInit {
       lines.push(`⚠️ **최근 조회수 급락** — 최근 ${r.recent.length}개 중앙값 ${r.recentMedian} vs 이전 ${r.baselineMedian} (${Math.round(r.ratio * 100)}%)`);
       if (r.changed.length) lines.push(`원인 후보: ${r.changed.join(' · ')}`);
       if (r.fixApplied.length) lines.push(`✅ 이미 조치됨: ${r.fixApplied.join(' · ')} — 새 영상 결과 대기 중`);
+      lines.push('');
+    }
+    const cp = insight.changePoint;
+    if (cp) {
+      lines.push(`📉 **채널 조회수 하락 시작: ${cp.date}** — 일평균 ${cp.beforeAvg} → ${cp.afterAvg} (Shorts 피드 ${cp.bySource.shorts.before}→${cp.bySource.shorts.after})`);
       lines.push('');
     }
     if (insight.proposals.length) {
@@ -262,6 +272,19 @@ export class AnalyticsService implements OnModuleInit {
         CHIRP_SPEED: cfg('CHIRP_SPEED', '1.1'),
       },
     };
+    // 채널 일별 유입 경로 — Analytics 집계 지연(2~3일) 때문에 최근 2일은 하락 판정에서 제외
+    const dailySeries = toDailySeries(await this.youtube.getChannelDailyBySource(60));
+    const changePoint = detectChangePoint(dailySeries.slice(0, Math.max(0, dailySeries.length - 2)));
+    const nearEvents = changePoint
+      ? CHANNEL_EVENTS.filter((e) => Math.abs(+new Date(e.date) - +new Date(changePoint.date)) <= 3 * 86400000)
+      : [];
+    const trafficSection = changePoint
+      ? `### 📉 채널 조회수 하락 시점 (유입 경로 기준)
+${changePoint.date}부터 하락: 일평균 ${changePoint.beforeAvg} → ${changePoint.afterAvg} (${Math.round(changePoint.ratio * 100)}%)
+경로별 일평균: Shorts 피드 ${changePoint.bySource.shorts.before}→${changePoint.bySource.shorts.after}, 검색 ${changePoint.bySource.search.before}→${changePoint.bySource.search.after}, 채널·구독 ${changePoint.bySource.channel.before}→${changePoint.bySource.channel.after}, 기타 ${changePoint.bySource.other.before}→${changePoint.bySource.other.after}
+하락 시점 ±3일 운영 변경: ${nearEvents.map((e) => `${e.date} ${e.label}`).join(', ') || '없음'}
+(Shorts 피드만 급감하고 검색·채널이 그대로면 "피드 노출(알고리즘) 문제", 전 경로가 같이 줄면 채널 전체 관심 감소)`
+      : '';
     const reg = detectRegression(live);
     const regression = reg ? { ...reg, fixApplied: revertedFactors(reg, current) } : null;
     const variantSection = variants.length
@@ -298,6 +321,11 @@ ${variants.map((v) => `- ${v.key}: ${v.count}개, 중앙값 ${v.medianViews.toLo
 ${variantSection}
 
 ${regressionSection}
+
+${trafficSection}
+
+### 운영 변경 이력
+${CHANNEL_EVENTS.map((e) => `- ${e.date} ${e.label}`).join('\n')}
 
 ### 일당조회수 TOP 7
 ${sorted.slice(0, 7).map(fmt).join('\n')}
@@ -341,7 +369,7 @@ ${compSection || '검색 결과 없음'}
 - 그 외(대본 규칙·소재 필터·업로드 횟수)는 코드 변경 → action에 "코드: …"로 적을 것
 
 **분석 요청:**
-0. 급락이 감지됐다면 원인을 가장 먼저 판단하고, 되돌릴지/유지할지 proposals 1번으로 제안. 한 번에 여러 요인을 바꾸지 말고 1개씩 실험하도록 제안
+0. 급락이 감지됐다면 원인을 가장 먼저 판단하고 (그림체·목소리를 되돌렸는데도 회복 안 됐다면 다른 원인 — 하락 시점·유입 경로·운영 변경 이력과 대조), 되돌릴지/유지할지 proposals 1번으로 제안. 한 번에 여러 요인을 바꾸지 말고 1개씩 실험하도록 제안
 0-1. 시청 유지율·평균 시청 시간·대본 길이와 조회수의 관계 — 상위/하위 영상의 차이가 무엇인지 숫자로
 1. 내 채널에서 일당조회수·좋아요율 기준으로 어떤 카테고리/패턴이 잘 되는지
 2. 경쟁 채널 상위 영상의 제목 공식 (숫자, 감탄사, 질문형, 키워드 등)
@@ -394,6 +422,9 @@ JSON으로만 응답하세요:
       proposals: (Array.isArray(json.proposals) ? json.proposals : [])
         .filter((p) => p && typeof p.action === 'string' && !isAlreadyApplied(p.action, current))
         .slice(0, 5),
+      dailySeries,
+      changePoint,
+      events: CHANNEL_EVENTS,
       analyzedAt: new Date().toISOString(),
       videoCount: live.length,
       avgViews: Math.round(avgViews),
