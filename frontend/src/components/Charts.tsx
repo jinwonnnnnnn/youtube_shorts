@@ -40,6 +40,43 @@ function niceMax(v: number) {
   return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
 }
 
+// 이벤트는 선 위에 번호만 (가까운 날짜끼리 라벨이 겹치므로), 설명은 차트 아래 목록
+function EventMarker({ x, top, bottom, n, lift = 0 }: { x: number; top: number; bottom: number; n: number; lift?: number }) {
+  const cy = top - 9 - lift;
+  return (
+    <g>
+      <line x1={x} x2={x} y1={cy + 7} y2={bottom} stroke={EVENT} strokeWidth={1} strokeDasharray="3 3" />
+      <circle cx={x} cy={cy} r={7} fill={SURFACE} stroke={EVENT} strokeWidth={1} />
+      <text x={x} y={cy + 3.5} textAnchor="middle" fontSize={9} fontWeight={700} fill="#e4e4e7">{n}</text>
+    </g>
+  );
+}
+
+// 가까운 마커(16px 이내)는 번호를 위아래로 엇갈려 겹침 방지
+function staggered(xs: (number | null)[]): number[] {
+  let lastX = -Infinity, lastLift = 0;
+  return xs.map((x) => {
+    if (x == null) return 0;
+    const lift = x - lastX < 16 ? (lastLift ? 0 : 15) : 0;
+    lastX = x; lastLift = lift;
+    return lift;
+  });
+}
+
+function EventList({ events }: { events: ChannelEvent[] }) {
+  if (!events.length) return null;
+  return (
+    <ol className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+      {events.map((e, i) => (
+        <li key={e.date + e.label} className="text-xs text-zinc-500 flex items-center gap-1.5">
+          <span className="inline-flex items-center justify-center w-4 h-4 rounded-full border border-zinc-500 text-[9px] font-bold text-zinc-200">{i + 1}</span>
+          {e.date.slice(5).replace('-', '/')} {e.label}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function Legend() {
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1 mb-2">
@@ -59,7 +96,7 @@ export function DailyTrafficChart({ data, events, changeDate }: { data: DailyPoi
   const [hover, setHover] = useState<number | null>(null);
   if (data.length < 2) return <p className="text-xs text-zinc-600 py-6 text-center">유입 경로 데이터 없음 (YouTube Analytics 수집 대기)</p>;
 
-  const H = 240, padL = 40, padR = 12, padT = 28, padB = 24;
+  const H = 256, padL = 40, padR = 12, padT = 44, padB = 24;
   const iw = width - padL - padR, ih = H - padT - padB;
   const max = niceMax(Math.max(...data.map((d) => d.total)));
   const x = (i: number) => padL + (i / (data.length - 1)) * iw;
@@ -102,16 +139,12 @@ export function DailyTrafficChart({ data, events, changeDate }: { data: DailyPoi
         {/* 합계 라인 */}
         <path d={layers[layers.length - 1].line} fill="none" stroke="#e4e4e7" strokeWidth={2} strokeLinejoin="round" />
         {/* 운영 변경 이벤트 */}
-        {events.map((e, n) => {
-          const i = idxOf(e.date);
-          if (i < 0) return null;
-          return (
-            <g key={e.date + e.label}>
-              <line x1={x(i)} x2={x(i)} y1={padT} y2={padT + ih} stroke={EVENT} strokeWidth={1} strokeDasharray="3 3" />
-              <text x={x(i) + 3} y={padT - 6 - (n % 2) * 11} fontSize={10} fill={EVENT}>{e.label}</text>
-            </g>
-          );
-        })}
+        {(() => {
+          const xs = events.map((e) => (idxOf(e.date) < 0 ? null : x(idxOf(e.date))));
+          const lifts = staggered(xs);
+          return events.map((e, n) => xs[n] == null ? null
+            : <EventMarker key={e.date + e.label} x={xs[n]!} top={padT} bottom={padT + ih} n={n + 1} lift={lifts[n]} />);
+        })()}
         {/* 하락 시작일 */}
         {changeDate && idxOf(changeDate) >= 0 && (
           <line x1={x(idxOf(changeDate))} x2={x(idxOf(changeDate))} y1={padT} y2={padT + ih} stroke="#e66767" strokeWidth={2} />
@@ -134,6 +167,7 @@ export function DailyTrafficChart({ data, events, changeDate }: { data: DailyPoi
           {events.filter((e) => e.date === hp.date).map((e) => <p key={e.label} className="text-zinc-500 mt-1">▸ {e.label}</p>)}
         </div>
       )}
+      <EventList events={events} />
       <details className="mt-2">
         <summary className="text-xs text-zinc-600 cursor-pointer">표로 보기</summary>
         <div className="max-h-48 overflow-auto mt-2">
@@ -157,7 +191,7 @@ export function VideoViewsChart({ videos, events }: { videos: VideoBar[]; events
   const [hover, setHover] = useState<number | null>(null);
   if (!videos.length) return null;
 
-  const H = 220, padL = 40, padR = 12, padT = 28, padB = 24;
+  const H = 236, padL = 40, padR = 12, padT = 44, padB = 24;
   const iw = width - padL - padR, ih = H - padT - padB;
   const max = niceMax(Math.max(...videos.map((v) => v.views)));
   const slot = iw / videos.length;
@@ -177,17 +211,12 @@ export function VideoViewsChart({ videos, events }: { videos: VideoBar[]; events
             <text x={padL - 6} y={y(t * max) + 4} textAnchor="end" fontSize={10} fill={AXIS_TEXT}>{fmt(t * max)}</text>
           </g>
         ))}
-        {events.map((e, n) => {
-          const i = evIdx(e.date);
-          if (i < 0) return null;
-          const ex = padL + slot * i;
-          return (
-            <g key={e.date + e.label}>
-              <line x1={ex} x2={ex} y1={padT} y2={padT + ih} stroke={EVENT} strokeWidth={1} strokeDasharray="3 3" />
-              <text x={ex + 3} y={padT - 6 - (n % 2) * 11} fontSize={10} fill={EVENT}>{e.label}</text>
-            </g>
-          );
-        })}
+        {(() => {
+          const xs = events.map((e) => (evIdx(e.date) < 0 ? null : padL + slot * evIdx(e.date)));
+          const lifts = staggered(xs);
+          return events.map((e, n) => xs[n] == null ? null
+            : <EventMarker key={e.date + e.label} x={xs[n]!} top={padT} bottom={padT + ih} n={n + 1} lift={lifts[n]} />);
+        })()}
         {videos.map((v, i) => {
           const h = Math.max(1, padT + ih - y(v.views));
           const r = Math.min(4, bw / 2, h);
@@ -213,6 +242,7 @@ export function VideoViewsChart({ videos, events }: { videos: VideoBar[]; events
           {hv.detail && <p className="text-zinc-500 mt-0.5">{hv.detail}</p>}
         </div>
       )}
+      <EventList events={events} />
     </div>
   );
 }
