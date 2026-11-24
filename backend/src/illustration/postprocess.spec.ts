@@ -40,3 +40,23 @@ test('lineart-color-inv: 배경·선은 반전·압축, 색 채움은 유지', a
   assert.deepEqual(at(3, 5), [LIGHT_LINE, LIGHT_LINE, LIGHT_LINE]);
   assert.deepEqual(at(3, 8), red);
 });
+
+test('lineart-color-inv: 캐릭터 안쪽 흰 부분·안쪽 선(눈)은 유지 — 배경으로 오판 금지', async () => {
+  const W = 30, px = Buffer.alloc(W * W * 3, 255);
+  const set = (x: number, y: number, c: number[]) => px.set(c, (y * W + x) * 3);
+  // 5~24 영역: 검은 외곽선(1px) 안에 살구색 채움, 그 안에 흰 셔츠(12~17), 눈 검은 점(9,9)
+  for (let y = 5; y < 25; y++) for (let x = 5; x < 25; x++) {
+    const edge = x === 5 || x === 24 || y === 5 || y === 24;
+    set(x, y, edge ? [0, 0, 0] : [250, 200, 170]);
+  }
+  for (let y = 12; y < 18; y++) for (let x = 12; x < 18; x++) set(x, y, [252, 252, 250]);
+  for (let y = 15; y < 17; y++) for (let x = 15; x < 17; x++) set(x, y, [0, 0, 0]); // 셔츠 안 단추(배경에서 먼 선)
+  const src = await sharp(px, { raw: { width: W, height: W, channels: 3 } }).png().toBuffer();
+  const out = await sharp(await postProcess(src, 'lineart-color-inv')).raw().toBuffer();
+  const at = (x: number, y: number) => [...out.subarray((y * W + x) * 3, (y * W + x) * 3 + 3)];
+  assert.deepEqual(at(0, 0), [DARK_BG, DARK_BG, DARK_BG], '배경');
+  assert.deepEqual(at(5, 10), [LIGHT_LINE, LIGHT_LINE, LIGHT_LINE], '외곽선은 밝게');
+  assert.deepEqual(at(13, 13), [252, 252, 250], '안쪽 흰 셔츠 유지');
+  assert.deepEqual(at(15, 15), [0, 0, 0], '안쪽 선(단추) 유지');
+  assert.deepEqual(at(8, 8), [250, 200, 170], '피부 채움 유지');
+});
