@@ -9,7 +9,8 @@ export const DARK_BG = 28;    // #1c1c1c
 export const LIGHT_LINE = 205; // #cdcdcd
 
 // 무채색 픽셀 판정 기준 (max-min 채널 차) — 이보다 작으면 배경·선(회색 계열)으로 보고 반전
-export const GRAY_SAT = 40;
+// 11/25 샘플: 40이면 옅은 살구색 피부(채도 ~30)까지 반전돼 얼굴이 검게 나옴 → 24 (배경 노이즈는 10 미만)
+export const GRAY_SAT = 24;
 
 // 색 선화 반전: 흰 배경·검은 선·색 채움 → 무채색(배경·선)만 반전·압축, 색 채움은 유지
 // (AI에 어두운 배경을 직접 시키면 칙칙·대비 약함 — 11/18 lineart-color-dark 미채택 사유)

@@ -56,8 +56,9 @@ STYLE_PRESETS['lineart-color-inv'] =
   'minimal hand-drawn line art, loose black ink brush strokes on a plain pure white background, ' +
   'single line weight, slightly wobbly imperfect hand-drawn lines, ' +
   'extremely simple face: dot eyes and one short line for the mouth showing a clear exaggerated emotion, ' +
-  'flat fills in 2-3 soft but clearly saturated colors only on the characters clothing and one key object, ' +
-  'background stays pure white with no fill, no shading, no gradients, lots of white space, ' +
+  'every character is fully color-filled: skin filled with a clear warm peach tone, hair and clothing filled with 2-3 soft but clearly saturated colors, ' +
+  'nothing on the characters is left white or gray, ' +
+  'only the background stays pure white with no fill, no shading, no gradients, lots of white space, ' +
   'no text, no speech bubbles, no watermark, no letters';
 
 // 검정 배경 + 흰 선 — 흰 배경 선화를 생성한 뒤 색 반전 (postprocess.ts, AI에 검정 배경을 직접 시키면 회색이 섞임)

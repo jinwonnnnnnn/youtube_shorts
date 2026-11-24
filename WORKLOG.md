@@ -23,6 +23,7 @@
 - **배경**: 사용자 요청 "검정 배경 흰 선 그림체에 색만 입히기". 11/18 `lineart-color-dark`(AI에 어두운 배경 직접 지시)는 칙칙해 미채택
 - **해결**: `lineart-color-inv` — 흰 배경 색 선화 생성 → 무채색 픽셀(배경·선)만 반전·회색 압축(#1c1c1c/#cdcdcd), 색 채움은 유지 (`postprocess.remapColorDark`, 테스트). `IllustrationService.pickStyle()`: KST 날짜 기준 3일에 1번 실험 그림체(첫 실험일 11/27), 나머지 cute. 업로드 `visualStyle`에 기록 → 조합별 성과로 비교
 - 설정 키(기본값 있음): `ILLUSTRATION_EXPERIMENT_STYLE`, `ILLUSTRATION_EXPERIMENT_EVERY`(0이면 끔)
+- **후속 수정**: 배포 후 샘플에서 채색 안 된 흰 얼굴이 배경으로 판정돼 검게 반전 → 프롬프트에 피부·머리·옷 전부 채색 지시 + 무채색 판정 기준 채도 40→24
 
 ## 2026-11-23 — 파스텔 복귀 후에도 미회복 → 유입 경로·하락 시점 분석 + 분석 페이지 차트
 
