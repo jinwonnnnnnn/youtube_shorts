@@ -37,37 +37,48 @@ export function toDailySeries(rows: [string, string, number][]): DailyPoint[] {
   return [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-export interface ChangePoint {
-  date: string;          // 하락이 시작된 날 (이 날부터 이후 구간)
-  beforeAvg: number;     // 직전 window일 평균
-  afterAvg: number;      // 이후 window일 평균
-  ratio: number;         // after / before
-  bySource: Record<SourceGroup, { before: number; after: number }>; // 어느 경로가 줄었는지
+// ─── 터진 날(hit) 분석 ───
+// 11/23 실데이터: 조회수 96%가 Shorts 피드, 하루 조회수는 "그날 영상이 피드에서 터졌나"로 결정되는 스파이크형
+// (1,000+ 아니면 두 자리). 앞뒤 평균 비교는 스파이크 직후를 하락으로 오판(10/04 1,802 → "10/05부터 하락")
+// → "터진 날이 평소 간격보다 오래 안 나오는가"로 판단
+
+export interface HitStats {
+  threshold: number;        // 터진 날 기준 (일 조회수)
+  hitDates: string[];       // 터진 날 목록
+  lastHitDate: string | null;
+  daysSinceHit: number;     // 마지막 터진 날 ~ 데이터 마지막 날
+  typicalGap: number;       // 터진 날 사이 간격 중앙값 (일)
+  maxGap: number;           // 과거 최장 간격 (일)
+  recentHits: number;       // 최근 14일 터진 날 수
+  prevHits: number;         // 그 이전 14일
+  shortsShare: number;      // Shorts 피드 비중 (0~1)
+  status: 'ok' | 'dry' | 'drought'; // dry: 평소 간격의 2배 초과, drought: 과거 최장 간격 초과
 }
 
-// 앞뒤 window일 평균 비율이 가장 낮은 날을 찾아, threshold 미만이면 하락 시점으로 보고
-// (최근 데이터는 YouTube Analytics 집계 지연 2~3일 → 호출부에서 최근 며칠은 잘라서 넘길 것)
-export function detectChangePoint(series: DailyPoint[], window = 5, threshold = 0.5): ChangePoint | null {
-  if (series.length < window * 2) return null;
-  const avg = (xs: DailyPoint[], k: keyof Omit<DailyPoint, 'date'>) => xs.reduce((s, p) => s + p[k], 0) / xs.length;
-  let best: ChangePoint | null = null;
-  for (let i = window; i <= series.length - window; i++) {
-    const before = series.slice(i - window, i);
-    const after = series.slice(i, i + window);
-    const b = avg(before, 'total');
-    if (b <= 0) continue;
-    const a = avg(after, 'total');
-    const ratio = a / b;
-    if (!best || ratio < best.ratio) {
-      const groups: SourceGroup[] = ['shorts', 'search', 'channel', 'other'];
-      best = {
-        date: series[i].date,
-        beforeAvg: Math.round(b),
-        afterAvg: Math.round(a),
-        ratio: Math.round(ratio * 100) / 100,
-        bySource: Object.fromEntries(groups.map((g) => [g, { before: Math.round(avg(before, g)), after: Math.round(avg(after, g)) }])) as ChangePoint['bySource'],
-      };
-    }
-  }
-  return best && best.ratio < threshold ? best : null;
+const dayDiff = (a: string, b: string) => Math.round((+new Date(b) - +new Date(a)) / 86400000);
+
+export function analyzeHits(series: DailyPoint[], threshold = 500): HitStats | null {
+  if (series.length < 14) return null;
+  const hitDates = series.filter((p) => p.total >= threshold).map((p) => p.date);
+  const last = series[series.length - 1].date;
+  const gaps = hitDates.slice(1).map((d, i) => dayDiff(hitDates[i], d));
+  const sorted = [...gaps].sort((a, b) => a - b);
+  const typicalGap = sorted.length ? sorted[Math.floor(sorted.length / 2)] : series.length;
+  const maxGap = sorted.length ? sorted[sorted.length - 1] : series.length;
+  const lastHitDate = hitDates[hitDates.length - 1] ?? null;
+  const daysSinceHit = lastHitDate ? dayDiff(lastHitDate, last) : series.length;
+  const inRange = (from: number, to: number) => hitDates.filter((d) => { const k = dayDiff(d, last); return k >= from && k < to; }).length;
+  const total = series.reduce((s, p) => s + p.total, 0);
+  return {
+    threshold,
+    hitDates,
+    lastHitDate,
+    daysSinceHit,
+    typicalGap,
+    maxGap,
+    recentHits: inRange(0, 14),
+    prevHits: inRange(14, 28),
+    shortsShare: total ? Math.round((series.reduce((s, p) => s + p.shorts, 0) / total) * 100) / 100 : 0,
+    status: daysSinceHit > maxGap ? 'drought' : daysSinceHit > typicalGap * 2 ? 'dry' : 'ok',
+  };
 }

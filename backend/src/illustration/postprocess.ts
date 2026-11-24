@@ -8,7 +8,25 @@ export const INVERTED_STYLES = new Set(['lineart-face-dark']);
 export const DARK_BG = 28;    // #1c1c1c
 export const LIGHT_LINE = 205; // #cdcdcd
 
+// 무채색 픽셀 판정 기준 (max-min 채널 차) — 이보다 작으면 배경·선(회색 계열)으로 보고 반전
+export const GRAY_SAT = 40;
+
+// 색 선화 반전: 흰 배경·검은 선·색 채움 → 무채색(배경·선)만 반전·압축, 색 채움은 유지
+// (AI에 어두운 배경을 직접 시키면 칙칙·대비 약함 — 11/18 lineart-color-dark 미채택 사유)
+export async function remapColorDark(img: Buffer): Promise<Buffer> {
+  const { data, info } = await sharp(img).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const a = (LIGHT_LINE - DARK_BG) / 255;
+  for (let i = 0; i < data.length; i += 3) {
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    if (Math.max(r, g, b) - Math.min(r, g, b) >= GRAY_SAT) continue; // 색 채움 유지
+    const v = Math.round((255 - (r + g + b) / 3) * a + DARK_BG);
+    data[i] = data[i + 1] = data[i + 2] = v;
+  }
+  return sharp(data, { raw: { width: info.width, height: info.height, channels: 3 } }).png().toBuffer();
+}
+
 export async function postProcess(img: Buffer, style: string): Promise<Buffer> {
+  if (style === 'lineart-color-inv') return remapColorDark(img);
   if (!INVERTED_STYLES.has(style)) return img;
   // 반전 후 0~255를 DARK_BG~LIGHT_LINE으로 선형 압축: out = in * a + b
   const a = (LIGHT_LINE - DARK_BG) / 255;

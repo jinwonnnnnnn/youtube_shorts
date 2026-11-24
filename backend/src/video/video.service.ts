@@ -70,11 +70,12 @@ export class VideoService {
     const extractedBgFrames: string[] = [];
 
     // 2z. AI 일러스트 배경 (스토리 카테고리 + OpenAI 키 + 장면 프롬프트 존재 시)
+    const illStyle = this.illustration.pickStyle(); // 영상 내 컷은 모두 같은 그림체
     const illustrations = isStoryCategory && this.illustration.enabled && scenePrompts && scenePrompts.length > 0
-      ? await this.generateIllustrations(scenePrompts, uploadId)
+      ? await this.generateIllustrations(scenePrompts, uploadId, illStyle)
       : [];
 
-    this.lastVisualStyle = illustrations.length > 0 ? this.illustration.currentStyle : footagePath ? 'pexels' : 'dark-theme';
+    this.lastVisualStyle = illustrations.length > 0 ? illStyle : footagePath ? 'pexels' : 'dark-theme';
     if (illustrations.length > 0) {
       this.logger.log(`AI 일러스트 ${illustrations.length}개 기반 프레임 생성 중...`);
       extractedBgFrames.push(...illustrations);
@@ -416,12 +417,12 @@ export class VideoService {
    * 장면 프롬프트 배열 → 일러스트 PNG 병렬 생성.
    * 하나라도 실패하면 [] 반환 → 호출부에서 다크 테마로 폴백 (일관성 유지).
    */
-  private async generateIllustrations(scenePrompts: string[], uploadId: string): Promise<string[]> {
+  private async generateIllustrations(scenePrompts: string[], uploadId: string, style: string): Promise<string[]> {
     try {
       const results = await Promise.all(
         scenePrompts.map((prompt, i) => {
           const out = path.join(this.outputDir, `${uploadId}_ill_${i}.png`);
-          return this.illustration.generate(prompt, out);
+          return this.illustration.generate(prompt, out, style);
         }),
       );
       return results;

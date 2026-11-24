@@ -1,7 +1,7 @@
 // 실행: pnpm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectChangePoint, groupSource, toDailySeries, type DailyPoint } from './traffic.ts';
+import { analyzeHits, groupSource, toDailySeries, type DailyPoint } from './traffic.ts';
 
 const days = (n: number, start = 1) =>
   Array.from({ length: n }, (_, i) => `2026-11-${String(start + i).padStart(2, '0')}`);
@@ -22,19 +22,32 @@ test('일별 시리즈: 같은 날 여러 경로 합산 + 날짜순', () => {
   assert.deepEqual(s[0], { date: '2026-11-01', shorts: 300, search: 20, channel: 0, other: 5, total: 325 });
 });
 
-test('Shorts 피드만 급감한 하락 시점을 찾고 경로별로 구분', () => {
-  const series: DailyPoint[] = days(14).map((date, i) => {
-    const shorts = i < 7 ? 1000 : 60; // 8일째(11/08)부터 Shorts 피드 급감
-    return { date, shorts, search: 30, channel: 10, other: 5, total: shorts + 45 };
-  });
-  const cp = detectChangePoint(series);
-  assert.ok(cp);
-  assert.equal(cp!.date, '2026-11-08');
-  assert.ok(cp!.bySource.shorts.after < cp!.bySource.shorts.before * 0.2);
-  assert.equal(cp!.bySource.search.after, cp!.bySource.search.before); // 검색은 그대로 → 피드 노출 문제
+// 실제 운영 데이터 (10/23~11/21 일 합계, YouTube Analytics)
+const REAL_TOTALS = [114, 273, 1254, 36, 1891, 1805, 640, 162, 101, 257, 123, 21, 164, 1347, 142, 15, 7, 90, 43, 61, 8, 1357, 183, 867, 1091, 81, 246, 125, 277, 15];
+const realSeries = (): DailyPoint[] => REAL_TOTALS.map((total, i) => {
+  const d = new Date(Date.UTC(2026, 9, 23 + i)).toISOString().slice(0, 10);
+  return { date: d, shorts: Math.round(total * 0.96), search: total - Math.round(total * 0.96), channel: 0, other: 0, total };
 });
 
-test('완만한 변동은 하락으로 보지 않음', () => {
-  const series: DailyPoint[] = days(14).map((date, i) => ({ date, shorts: 900 + (i % 3) * 80, search: 30, channel: 10, other: 5, total: 945 + (i % 3) * 80 }));
-  assert.equal(detectChangePoint(series), null);
+test('실데이터: 터진 날·간격·최근 가뭄 상태', () => {
+  const h = analyzeHits(realSeries())!;
+  assert.deepEqual(h.hitDates, ['2026-10-25', '2026-10-27', '2026-10-28', '2026-10-29', '2026-11-05', '2026-11-13', '2026-11-15', '2026-11-16']);
+  assert.equal(h.lastHitDate, '2026-11-16');
+  assert.equal(h.daysSinceHit, 5);
+  assert.equal(h.maxGap, 8); // 11/05 → 11/13
+  assert.equal(h.status, 'dry'); // 5일 > 평소 간격(2일)×2, 과거 최장 8일 이내
+  assert.ok(h.shortsShare > 0.9);
+});
+
+test('스파이크 직후를 하락으로 오판하지 않음 (10/04 1,802 → 10/05 20 같은 패턴)', () => {
+  const series = realSeries().slice(0, 25); // 11/16 터진 날까지
+  const h = analyzeHits(series)!;
+  assert.equal(h.daysSinceHit, 0);
+  assert.equal(h.status, 'ok');
+});
+
+test('과거 최장 간격을 넘기면 drought', () => {
+  const s = realSeries();
+  const tail = Array.from({ length: 6 }, (_, i) => ({ ...s[0], date: `2026-11-${22 + i}`, total: 20, shorts: 20, search: 0 }));
+  assert.equal(analyzeHits([...s, ...tail])!.status, 'drought'); // 11/16 이후 11일 > 최장 8일
 });

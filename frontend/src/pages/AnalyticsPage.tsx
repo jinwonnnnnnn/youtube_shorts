@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
-import { DailyTrafficChart, VideoViewsChart, SERIES, type DailyPoint, type ChannelEvent } from '../components/Charts';
+import { DailyTrafficChart, VideoViewsChart, type DailyPoint, type ChannelEvent } from '../components/Charts';
 
 type VideoPerf = {
   youtubeId: string;
@@ -31,9 +31,10 @@ type Regression = {
   fixApplied?: string[];
 };
 type AgentProposal = { title: string; reason: string; action: string };
-type ChangePoint = {
-  date: string; beforeAvg: number; afterAvg: number; ratio: number;
-  bySource: Record<'shorts' | 'search' | 'channel' | 'other', { before: number; after: number }>;
+type HitStats = {
+  threshold: number; hitDates: string[]; lastHitDate: string | null; daysSinceHit: number;
+  typicalGap: number; maxGap: number; recentHits: number; prevHits: number; shortsShare: number;
+  status: 'ok' | 'dry' | 'drought';
 };
 
 type BucketStats = {
@@ -74,7 +75,7 @@ type ChannelInsight = {
   regression?: Regression | null;
   proposals?: AgentProposal[];
   dailySeries?: DailyPoint[];
-  changePoint?: ChangePoint | null;
+  hits?: HitStats | null;
   events?: ChannelEvent[];
   topCompetitors: CompetitorVideo[];
   competitorByCategory: Record<string, CompetitorVideo[]>;
@@ -206,21 +207,22 @@ export function AnalyticsPage() {
           <div className="grid lg:grid-cols-2 gap-6">
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
               <h2 className="text-sm font-semibold text-zinc-200">📈 일별 조회수 · 유입 경로</h2>
-              <p className="text-xs text-zinc-600 mb-3">최근 60일 · 점선 = 운영 변경 · 빨간선 = 하락 시작 · 최근 2~3일은 집계 지연</p>
-              <DailyTrafficChart data={insight.dailySeries ?? []} events={insight.events ?? []} changeDate={insight.changePoint?.date} />
-              {insight.changePoint && (
-                <div className="mt-3 text-xs bg-red-950/30 border border-red-900/50 rounded-lg p-3 text-zinc-300">
-                  <b className="text-red-300">{insight.changePoint.date}부터 하락</b> — 일평균 {insight.changePoint.beforeAvg.toLocaleString()} → {insight.changePoint.afterAvg.toLocaleString()} ({Math.round(insight.changePoint.ratio * 100)}%)
-                  <div className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-0.5 text-zinc-400">
-                    {(Object.keys(SERIES) as (keyof typeof SERIES)[]).map((k) => (
-                      <span key={k} className="flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-sm" style={{ background: SERIES[k].color }} />
-                        {SERIES[k].label}: {insight.changePoint!.bySource[k].before.toLocaleString()} → {insight.changePoint!.bySource[k].after.toLocaleString()}
-                      </span>
-                    ))}
+              <p className="text-xs text-zinc-600 mb-3">최근 60일 · 번호 점선 = 운영 변경 · 가로 점선 = 터짐 기준 · 최근 2~3일은 집계 지연</p>
+              <DailyTrafficChart data={insight.dailySeries ?? []} events={insight.events ?? []} hitThreshold={insight.hits?.threshold} />
+              {insight.hits && (() => {
+                const h = insight.hits;
+                const tone = h.status === 'ok' ? 'bg-emerald-950/30 border-emerald-900/50' : h.status === 'dry' ? 'bg-amber-950/30 border-amber-900/50' : 'bg-red-950/30 border-red-900/50';
+                const label = h.status === 'ok' ? '✅ 정상 범위' : h.status === 'dry' ? '🌵 평소보다 오래 안 터짐' : '🚨 역대 최장 가뭄';
+                return (
+                  <div className={`mt-3 text-xs border rounded-lg p-3 text-zinc-300 ${tone}`}>
+                    <b>{label}</b> — 마지막으로 하루 {h.threshold.toLocaleString()}회 넘긴 날 {h.lastHitDate ?? '없음'} ({h.daysSinceHit}일 전)
+                    <div className="mt-1.5 text-zinc-400 space-y-0.5">
+                      <p>평소 터지는 간격 {h.typicalGap}일 · 과거 최장 {h.maxGap}일 · 최근 14일 {h.recentHits}번 (이전 14일 {h.prevHits}번)</p>
+                      <p>조회수의 {Math.round(h.shortsShare * 100)}%가 Shorts 피드 — 그날 영상이 피드 테스트를 통과하느냐가 전부 (첫 1~2초 훅·소재)</p>
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
               <h2 className="text-sm font-semibold text-zinc-200">📊 영상별 조회수</h2>

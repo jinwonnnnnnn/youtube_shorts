@@ -7,7 +7,7 @@ import { UploadsService } from '../uploads/uploads.service';
 import { summarizeRetention, SHORT_SCRIPT_MAX_CHARS, type RetentionSummary } from './retention-summary';
 import { detectRegression, isAlreadyApplied, revertedFactors, summarizeVariants, type CurrentSettings, type Regression, type VariantStats } from './experiments';
 import * as https from 'https';
-import { detectChangePoint, toDailySeries, type ChangePoint, type DailyPoint } from './traffic';
+import { analyzeHits, toDailySeries, type HitStats, type DailyPoint } from './traffic';
 import { CHANNEL_EVENTS, type ChannelEvent } from './events';
 
 const BENCHMARK_QUERIES: Record<string, string[]> = {
@@ -60,7 +60,7 @@ export interface ChannelInsight {
   regression: (Regression & { fixApplied: string[] }) | null; // 최근 급락 감지 (원인 후보 + 이미 조치된 요인)
   proposals: AgentProposal[];      // 에이전트가 먼저 제안하는 개선안 (Discord로도 전송)
   dailySeries: DailyPoint[];       // 채널 일별 조회수 × 유입 경로 (최근 60일) — 차트용
-  changePoint: ChangePoint | null; // 채널 조회수 하락 시작일 + 경로별 변화
+  hits: HitStats | null; // 터진 날(일 조회수 500+) 간격·가뭄 상태 — 스파이크형 채널의 하락 판단
   events: ChannelEvent[];          // 운영 변경 이벤트 (차트 표시·하락 시점 대조)
   analyzedAt: string;
   videoCount: number;
@@ -112,9 +112,9 @@ export class AnalyticsService implements OnModuleInit {
       if (r.fixApplied.length) lines.push(`✅ 이미 조치됨: ${r.fixApplied.join(' · ')} — 새 영상 결과 대기 중`);
       lines.push('');
     }
-    const cp = insight.changePoint;
-    if (cp) {
-      lines.push(`📉 **채널 조회수 하락 시작: ${cp.date}** — 일평균 ${cp.beforeAvg} → ${cp.afterAvg} (Shorts 피드 ${cp.bySource.shorts.before}→${cp.bySource.shorts.after})`);
+    const h = insight.hits;
+    if (h && h.status !== 'ok') {
+      lines.push(`${h.status === 'drought' ? '🚨 **역대 최장 가뭄**' : '🌵 **터진 영상 없음**'} — 마지막 ${h.threshold}+ 조회수 날 ${h.lastHitDate ?? '없음'} (${h.daysSinceHit}일 전, 평소 간격 ${h.typicalGap}일 · 최장 ${h.maxGap}일)`);
       lines.push('');
     }
     if (insight.proposals.length) {
@@ -274,16 +274,15 @@ export class AnalyticsService implements OnModuleInit {
     };
     // 채널 일별 유입 경로 — Analytics 집계 지연(2~3일) 때문에 최근 2일은 하락 판정에서 제외
     const dailySeries = toDailySeries(await this.youtube.getChannelDailyBySource(60));
-    const changePoint = detectChangePoint(dailySeries.slice(0, Math.max(0, dailySeries.length - 2)));
-    const nearEvents = changePoint
-      ? CHANNEL_EVENTS.filter((e) => Math.abs(+new Date(e.date) - +new Date(changePoint.date)) <= 3 * 86400000)
-      : [];
-    const trafficSection = changePoint
-      ? `### 📉 채널 조회수 하락 시점 (유입 경로 기준)
-${changePoint.date}부터 하락: 일평균 ${changePoint.beforeAvg} → ${changePoint.afterAvg} (${Math.round(changePoint.ratio * 100)}%)
-경로별 일평균: Shorts 피드 ${changePoint.bySource.shorts.before}→${changePoint.bySource.shorts.after}, 검색 ${changePoint.bySource.search.before}→${changePoint.bySource.search.after}, 채널·구독 ${changePoint.bySource.channel.before}→${changePoint.bySource.channel.after}, 기타 ${changePoint.bySource.other.before}→${changePoint.bySource.other.after}
-하락 시점 ±3일 운영 변경: ${nearEvents.map((e) => `${e.date} ${e.label}`).join(', ') || '없음'}
-(Shorts 피드만 급감하고 검색·채널이 그대로면 "피드 노출(알고리즘) 문제", 전 경로가 같이 줄면 채널 전체 관심 감소)`
+    const hits = analyzeHits(dailySeries.slice(0, Math.max(0, dailySeries.length - 2)));
+    const trafficSection = hits
+      ? `### 📈 채널 조회수 구조 (유입 경로 기준, 최근 60일)
+- Shorts 피드 비중 ${Math.round(hits.shortsShare * 100)}% → 하루 조회수는 그날 영상이 피드 테스트를 통과해 "터졌나"로 결정되는 스파이크형 (평균 비교 무의미)
+- 터진 날(일 ${hits.threshold}+): ${hits.hitDates.join(', ') || '없음'}
+- 마지막 터진 날 ${hits.lastHitDate ?? '없음'} → ${hits.daysSinceHit}일째 없음 (평소 간격 ${hits.typicalGap}일, 과거 최장 ${hits.maxGap}일) → 상태: ${hits.status === 'ok' ? '정상 범위' : hits.status === 'dry' ? '평소보다 김' : '역대 최장 가뭄'}
+- 최근 14일 터진 날 ${hits.recentHits}회 vs 이전 14일 ${hits.prevHits}회
+- 운영 변경: ${CHANNEL_EVENTS.map((e) => `${e.date} ${e.label}`).join(', ')}
+(과거에도 7~13일 가뭄 후 다시 터진 이력 있음 → 가뭄만으로 채널 페널티로 단정 금지. 피드 테스트 통과의 핵심인 첫 1~2초 훅·소재 반전 강도를 우선 검토)`
       : '';
     const reg = detectRegression(live);
     const regression = reg ? { ...reg, fixApplied: revertedFactors(reg, current) } : null;
@@ -423,7 +422,7 @@ JSON으로만 응답하세요:
         .filter((p) => p && typeof p.action === 'string' && !isAlreadyApplied(p.action, current))
         .slice(0, 5),
       dailySeries,
-      changePoint,
+      hits,
       events: CHANNEL_EVENTS,
       analyzedAt: new Date().toISOString(),
       videoCount: live.length,

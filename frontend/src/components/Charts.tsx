@@ -91,7 +91,7 @@ function Legend() {
 }
 
 // ── 일별 조회수 × 유입 경로: 누적 영역 + 운영 변경 이벤트 + 하락 시점 ──
-export function DailyTrafficChart({ data, events, changeDate }: { data: DailyPoint[]; events: ChannelEvent[]; changeDate?: string }) {
+export function DailyTrafficChart({ data, events, hitThreshold }: { data: DailyPoint[]; events: ChannelEvent[]; hitThreshold?: number }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   if (data.length < 2) return <p className="text-xs text-zinc-600 py-6 text-center">유입 경로 데이터 없음 (YouTube Analytics 수집 대기)</p>;
@@ -145,9 +145,12 @@ export function DailyTrafficChart({ data, events, changeDate }: { data: DailyPoi
           return events.map((e, n) => xs[n] == null ? null
             : <EventMarker key={e.date + e.label} x={xs[n]!} top={padT} bottom={padT + ih} n={n + 1} lift={lifts[n]} />);
         })()}
-        {/* 하락 시작일 */}
-        {changeDate && idxOf(changeDate) >= 0 && (
-          <line x1={x(idxOf(changeDate))} x2={x(idxOf(changeDate))} y1={padT} y2={padT + ih} stroke="#e66767" strokeWidth={2} />
+        {/* 터짐 기준선 (이 위로 올라간 날 = 영상이 피드에서 터진 날) */}
+        {hitThreshold != null && hitThreshold < max && (
+          <g>
+            <line x1={padL} x2={width - padR} y1={y(hitThreshold)} y2={y(hitThreshold)} stroke="#a1a1aa" strokeWidth={1} strokeDasharray="4 4" />
+            <text x={width - padR} y={y(hitThreshold) - 4} textAnchor="end" fontSize={10} fill={AXIS_TEXT}>터짐 기준 {fmt(hitThreshold)}</text>
+          </g>
         )}
         {data.map((d, i) => (i % labelEvery === 0 || i === data.length - 1) && (
           <text key={d.date} x={x(i)} y={H - 6} textAnchor="middle" fontSize={10} fill={AXIS_TEXT}>{mmdd(d.date)}</text>

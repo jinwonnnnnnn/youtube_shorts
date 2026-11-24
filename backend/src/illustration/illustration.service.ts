@@ -51,6 +51,15 @@ STYLE_PRESETS['lineart-color-dark'] =
 STYLE_PRESETS['lineart-color-light'] =
   `${LINEART_COLOR_BASE}, dark charcoal lines on a plain warm off-white paper background (not pure white)`;
 
+// 검정 배경 흰 선 + 색 (11/23 사용자 요청) — 흰 배경 색 선화를 생성 → 무채색(배경·선)만 반전, 색은 유지 (postprocess.remapColorDark)
+STYLE_PRESETS['lineart-color-inv'] =
+  'minimal hand-drawn line art, loose black ink brush strokes on a plain pure white background, ' +
+  'single line weight, slightly wobbly imperfect hand-drawn lines, ' +
+  'extremely simple face: dot eyes and one short line for the mouth showing a clear exaggerated emotion, ' +
+  'flat fills in 2-3 soft but clearly saturated colors only on the characters clothing and one key object, ' +
+  'background stays pure white with no fill, no shading, no gradients, lots of white space, ' +
+  'no text, no speech bubbles, no watermark, no letters';
+
 // 검정 배경 + 흰 선 — 흰 배경 선화를 생성한 뒤 색 반전 (postprocess.ts, AI에 검정 배경을 직접 시키면 회색이 섞임)
 STYLE_PRESETS['lineart-face-dark'] = STYLE_PRESETS['lineart-face'];
 
@@ -75,6 +84,16 @@ export class IllustrationService {
 
   get currentStyle(): string {
     return this.defaultStyle;
+  }
+
+  // 1요인 실험: N일에 1번 실험 그림체 (기본 3일에 1번 lineart-color-inv, 전면 교체 금지 — 11/20 교훈)
+  // 날짜(KST) 기준이라 재시작해도 일정. 끄기: fly secrets set ILLUSTRATION_EXPERIMENT_EVERY=0
+  pickStyle(now = new Date()): string {
+    const style = this.config.get<string>('ILLUSTRATION_EXPERIMENT_STYLE', 'lineart-color-inv');
+    const every = Number(this.config.get<string>('ILLUSTRATION_EXPERIMENT_EVERY', '3'));
+    if (!every || !STYLE_PRESETS[style]) return this.defaultStyle;
+    const kstDay = Math.floor((now.getTime() + 9 * 3600_000) / 86400_000);
+    return kstDay % every === 0 ? style : this.defaultStyle;
   }
 
   get enabled(): boolean {
