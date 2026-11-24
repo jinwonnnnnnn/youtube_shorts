@@ -10,5 +10,5 @@ export const CHANNEL_EVENTS: ChannelEvent[] = [
   { date: '2026-11-15', label: '대본 25~40초 규칙' },
   { date: '2026-11-17', label: '선화+Chirp 전환' },
   { date: '2026-11-20', label: '파스텔+coral 복귀' },
-  { date: '2026-11-26', label: '소재 반전 필수 + 색 선화 3일에 1번' },
+  { date: '2026-11-26', label: '소재 반전 필수 + 색 선화(검정 배경) 전환' },
 ];

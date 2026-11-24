@@ -71,7 +71,7 @@ export class IllustrationService {
   // gpt-image-1.5 기본 (gpt-image-1은 OpenAI에서 퇴역됨), 환경변수로 전환 가능
   private readonly model: string;
   private readonly quality: string;
-  // 운영 그림체 — 11/20 파스텔(cute) 복귀: 선화 3연속 급락(78·249·45뷰 vs 파스텔 922~1,356). 실험은 ILLUSTRATION_STYLE로 되돌리기: fly secrets set ILLUSTRATION_STYLE=cute
+  // 운영 그림체 — 11/25 색 선화(lineart-color-inv) 전면 채택 (사용자 결정). 이전: 11/20 파스텔(cute) 복귀: 선화 3연속 급락(78·249·45뷰 vs 파스텔 922~1,356). 실험은 ILLUSTRATION_STYLE로 되돌리기: fly secrets set ILLUSTRATION_STYLE=cute
   private readonly defaultStyle: string;
 
   constructor(private readonly config: ConfigService) {
@@ -79,19 +79,19 @@ export class IllustrationService {
     this.model = config.get('OPENAI_IMAGE_MODEL', 'gpt-image-1.5');
     // gpt-image-1 비용/품질 균형 (low/medium/high) — 웹툰엔 medium 충분
     this.quality = config.get('OPENAI_IMAGE_QUALITY', 'medium');
-    const style = config.get<string>('ILLUSTRATION_STYLE', 'cute');
-    this.defaultStyle = STYLE_PRESETS[style] ? style : 'cute';
+    const style = config.get<string>('ILLUSTRATION_STYLE', 'lineart-color-inv');
+    this.defaultStyle = STYLE_PRESETS[style] ? style : 'lineart-color-inv';
   }
 
   get currentStyle(): string {
     return this.defaultStyle;
   }
 
-  // 1요인 실험: N일에 1번 실험 그림체 (기본 3일에 1번 lineart-color-inv, 전면 교체 금지 — 11/20 교훈)
+  // 1요인 실험: N일에 1번 실험 그림체 (기본 꺼짐 — 11/25 색 선화 전면 채택으로 중지. 켜기: ILLUSTRATION_EXPERIMENT_EVERY=3 + ILLUSTRATION_EXPERIMENT_STYLE)
   // 날짜(KST) 기준이라 재시작해도 일정. 끄기: fly secrets set ILLUSTRATION_EXPERIMENT_EVERY=0
   pickStyle(now = new Date()): string {
     const style = this.config.get<string>('ILLUSTRATION_EXPERIMENT_STYLE', 'lineart-color-inv');
-    const every = Number(this.config.get<string>('ILLUSTRATION_EXPERIMENT_EVERY', '3'));
+    const every = Number(this.config.get<string>('ILLUSTRATION_EXPERIMENT_EVERY', '0'));
     if (!every || !STYLE_PRESETS[style]) return this.defaultStyle;
     const kstDay = Math.floor((now.getTime() + 9 * 3600_000) / 86400_000);
     return kstDay % every === 0 ? style : this.defaultStyle;
