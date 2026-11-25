@@ -262,11 +262,11 @@ export class AnalyticsService implements OnModuleInit {
       visualStyle: cfg('ILLUSTRATION_STYLE', 'lineart-color-inv'),
       voice: cfg('TTS_PRIMARY', 'openai') === 'chirp'
         ? `chirp-${cfg('CHIRP_VOICE', 'ko-KR-Chirp3-HD-Aoede').split('-').pop()!.toLowerCase()}-${cfg('CHIRP_SPEED', '1.1')}`
-        : `openai-${cfg('OPENAI_TTS_VOICE', 'coral')}-${cfg('OPENAI_TTS_SPEED', '1.2')}`,
+        : `openai-${cfg('OPENAI_TTS_VOICE', 'alloy')}-${cfg('OPENAI_TTS_SPEED', '1.2')}`,
       secrets: {
         ILLUSTRATION_STYLE: cfg('ILLUSTRATION_STYLE', 'lineart-color-inv'),
         TTS_PRIMARY: cfg('TTS_PRIMARY', 'openai'),
-        OPENAI_TTS_VOICE: cfg('OPENAI_TTS_VOICE', 'coral'),
+        OPENAI_TTS_VOICE: cfg('OPENAI_TTS_VOICE', 'alloy'),
         OPENAI_TTS_SPEED: cfg('OPENAI_TTS_SPEED', '1.2'),
         CHIRP_VOICE: cfg('CHIRP_VOICE', 'ko-KR-Chirp3-HD-Aoede'),
         CHIRP_SPEED: cfg('CHIRP_SPEED', '1.1'),
@@ -357,7 +357,7 @@ ${compSection || '검색 결과 없음'}
 데이터가 규칙 변경을 강하게 지지하면 retentionInsights에 근거(숫자)와 함께 "규칙 변경 제안"으로 적을 것.
 
 ## 현재 적용 중인 설정 (이미 적용된 것은 제안하지 말 것)
-- 그림체: ${this.config.get('ILLUSTRATION_STYLE', 'lineart-color-inv')} / 목소리: ${this.config.get('TTS_PRIMARY', 'openai') === 'chirp' ? `chirp ${this.config.get('CHIRP_VOICE', 'ko-KR-Chirp3-HD-Aoede')}` : `openai ${this.config.get('OPENAI_TTS_VOICE', 'coral')} ${this.config.get('OPENAI_TTS_SPEED', '1.2')}배속`}
+- 그림체: ${this.config.get('ILLUSTRATION_STYLE', 'lineart-color-inv')} / 목소리: ${this.config.get('TTS_PRIMARY', 'openai') === 'chirp' ? `chirp ${this.config.get('CHIRP_VOICE', 'ko-KR-Chirp3-HD-Aoede')}` : `openai ${this.config.get('OPENAI_TTS_VOICE', 'alloy')} ${this.config.get('OPENAI_TTS_SPEED', '1.2')}배속`}
 - 자동 업로드는 Funny Stories 1개/일, 매일 17:00 KST 고정 (이거누구잘못임?·유익한영상은 이미 자동 스케줄 제외)
 - 대본 180~260자 규칙은 11/15부터 이미 적용 중, 제목 금지어("결말 충격"류)도 이미 적용 중 — 과거 영상의 패턴을 근거로 이미 있는 규칙을 다시 제안하지 말 것
 (기본값은 illustration.service.ts·tts.service.ts와 동일하게 유지할 것)

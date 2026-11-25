@@ -16,17 +16,21 @@ const ELEVENLABS_MODEL = 'eleven_multilingual_v2';
 
 // OpenAI TTS 카테고리별 음성 (gpt-4o-mini-tts) — 환경변수 OPENAI_TTS_VOICE로 전체 덮어쓰기 가능
 const OPENAI_VOICES: Record<string, string> = {
-  'Funny Stories': 'coral',   // 따뜻하고 친근한 여성
-  '이거누구잘못임?': 'coral', // 따뜻하고 친근한 여성
-  '유익한영상': 'coral',      // 따뜻하고 친근한 여성
+  // 11/26 사용자 요청: 더 중성적인 목소리 → alloy (이전 coral 여성)
+  'Funny Stories': 'alloy',
+  '이거누구잘못임?': 'alloy',
+  '유익한영상': 'alloy',
 };
 // 재생 속도 (쇼츠 몰입감) — 환경변수 OPENAI_TTS_SPEED로 덮어쓰기 가능
 const OPENAI_SPEED = 1.2;
 // 카테고리별 말투 지시 (자연스러움 핵심)
+// 11/26 사용자 요청: 반전 부분에서 갑자기 빨라지는 등 극적인 연출 금지 → 처음부터 끝까지 일정한 속도·톤, 성별 색 옅은 중성적 톤
+const STEADY = 'Keep the same steady pace and energy from the first sentence to the last: do not speed up, slow down, or get dramatic at the twist or punchline. ' +
+  'Use a gender-neutral, calm and natural voice. Sound human and conversational, not robotic.';
 const OPENAI_INSTRUCTIONS: Record<string, string> = {
-  'Funny Stories': 'Speak in a natural, casual Korean young woman tone, lively and friendly like telling a funny story to a close friend. Sound human and conversational, not robotic.',
-  '이거누구잘못임?': 'Speak in a natural Korean young woman tone, slightly emotional and contemplative, like sharing a relationship dilemma and asking for judgment. Sound human, not robotic.',
-  '유익한영상': 'Speak in a clear, friendly, trustworthy Korean young woman tone, like explaining a useful life tip in an engaging way. Sound human, not robotic.',
+  'Funny Stories': `Speak in natural, casual Korean, like telling a funny story to a friend. ${STEADY}`,
+  '이거누구잘못임?': `Speak in natural Korean, like sharing a relationship dilemma and asking for judgment. ${STEADY}`,
+  '유익한영상': `Speak in clear, friendly, trustworthy Korean, like explaining a useful life tip. ${STEADY}`,
 };
 
 @Injectable()
@@ -38,7 +42,7 @@ export class TtsService {
   private readonly openaiKey: string | null;
   private readonly openaiVoiceOverride: string | null;
   private readonly openaiSpeed: number;
-  // 1순위 음성 선택 (기본 openai = coral 1.2배속, chirp = Google Chirp 3 HD)
+  // 1순위 음성 선택 (기본 openai = alloy 1.2배속, chirp = Google Chirp 3 HD)
   // Google Chirp 3 HD — 월 ~7,500자 사용량이면 사실상 0원. 바꾸기: fly secrets set CHIRP_VOICE=... / TTS_PRIMARY=openai
   private readonly primary: string;
   private readonly chirpVoice: string;
