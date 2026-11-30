@@ -88,7 +88,9 @@ export class FootageService {
       .map((v: unknown) => {
         const vid = v as Record<string, unknown>;
         const files = (vid.video_files as Record<string, unknown>[]) ?? [];
+        // 세로 + 높이 1920 이하 우선 (4K 디코딩은 512MB 머신에서 OOM 위험 — 12/01)
         const file =
+          files.find((f) => f.quality === 'hd' && Number(f.height) > Number(f.width) && Number(f.height) <= 1920) ??
           files.find((f) => f.quality === 'hd' && Number(f.height) > Number(f.width)) ??
           files.find((f) => Number(f.height) > Number(f.width)) ??
           files[0];

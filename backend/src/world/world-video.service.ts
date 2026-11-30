@@ -10,6 +10,10 @@ import { overlaySvg, planSceneDurations, type WorldStory } from './world-plan';
 
 // 2번 채널 영상 조립 — 장면별 Pexels 실사 클립(움직이는 영상)을 이어 붙이고 제목·자막 오버레이 + 내레이션·배경음악
 // (1번 채널의 "footage에서 정지 프레임 추출" 방식과 달리 실제 움직임을 유지 — 해외 영상 채널의 핵심)
+// ⚠️ Fly 머신 512MB — 12/01 첫 실행에서 1080×1920 합성 중 ffmpeg OOM kill → 720×1280 + 스레드·lookahead 제한
+const OUT_W = 720, OUT_H = 1280;
+// 로컬 측정: 4K 원본 디코딩 530MB → 입력 -threads 1로 200MB, 최종 합성 196MB
+const X264 = ['-c:v', 'libx264', '-preset', 'veryfast', '-threads', '1', '-x264-params', 'rc-lookahead=10:ref=2', '-pix_fmt', 'yuv420p'];
 @Injectable()
 export class WorldVideoService {
   private readonly logger = new Logger(WorldVideoService.name);
@@ -32,7 +36,7 @@ export class WorldVideoService {
     const duration = await this.video.getAudioDuration(audioPath);
 
     try {
-      // 1. 장면별 클립 다운로드 + 1080×1920·30fps로 정규화 (길이 = 장면 길이, 짧으면 반복)
+      // 1. 장면별 클립 다운로드 + 720×1280·30fps로 정규화 (길이 = 장면 길이, 짧으면 반복)
       const durs = planSceneDurations(duration, story.scenes.length);
       const used = new Set<string>();
       const segs: string[] = [];
@@ -56,9 +60,9 @@ export class WorldVideoService {
         src = src ?? prev;
         if (!src) throw new Error(`장면 ${i + 1} 영상 없음 (검색 실패)`);
         await this.ffmpeg([
-          '-y', '-stream_loop', '-1', '-i', src, '-t', durs[i].toFixed(2),
-          '-vf', 'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1',
-          '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', seg,
+          '-y', '-threads', '1', '-stream_loop', '-1', '-i', src, '-t', durs[i].toFixed(2),
+          '-vf', `scale=${OUT_W}:${OUT_H}:force_original_aspect_ratio=increase,crop=${OUT_W}:${OUT_H},fps=30,setsar=1`,
+          '-an', ...X264, '-crf', '22', seg,
         ]);
         segs.push(seg);
         prev = src;
@@ -76,7 +80,7 @@ export class WorldVideoService {
       const chunks = this.video.buildChunksFromScript(script, fs.readFileSync(vttPath, 'utf8'), duration);
       const frames: { framePath: string; start: number; end: number }[] = [];
       const render = async (caption: string, progress: number, file: string) => {
-        await sharp(Buffer.from(overlaySvg({ title: story.title, caption, progress }))).png().toFile(file);
+        await sharp(Buffer.from(overlaySvg({ title: story.title, caption, progress }))).resize(OUT_W, OUT_H).png().toFile(file);
         temps.push(file);
       };
       for (let i = 0; i < chunks.length; i++) {
@@ -94,15 +98,15 @@ export class WorldVideoService {
       await this.video.buildConcatList(frames, ovList, duration);
 
       // 4. 합성: 실사 영상 + 오버레이 + 내레이션(+배경음악)
-      const args = ['-y', '-i', base, '-f', 'concat', '-safe', '0', '-i', ovList, '-i', audioPath];
+      const args = ['-y', '-threads', '1', '-i', base, '-f', 'concat', '-safe', '0', '-i', ovList, '-i', audioPath];
       const hasMusic = !!musicPath && fs.existsSync(musicPath);
       if (hasMusic) args.push('-stream_loop', '-1', '-i', musicPath!);
-      const vf = '[1:v]format=rgba,scale=1080:1920[ov];[0:v][ov]overlay=0:0:eof_action=repeat,format=yuv420p[v]';
+      const vf = '[1:v]format=rgba[ov];[0:v][ov]overlay=0:0:eof_action=repeat,format=yuv420p[v]';
       const af = hasMusic
         ? ';[2:a]volume=1.0[voice];[3:a]volume=0.10[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2[a]'
         : '';
       args.push('-filter_complex', vf + af, '-map', '[v]', '-map', hasMusic ? '[a]' : '2:a',
-        '-t', duration.toFixed(2), '-c:v', 'libx264', '-preset', 'fast', '-crf', '21',
+        '-t', duration.toFixed(2), ...X264, '-crf', '21',
         '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', out);
       await this.ffmpeg(args);
       this.logger.log(`[world] 영상 조립 완료: ${out} (${duration.toFixed(1)}s, 장면 ${segs.length}개)`);
