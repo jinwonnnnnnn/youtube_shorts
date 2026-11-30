@@ -16,6 +16,7 @@ import { AnalyticsService } from '../analytics/analytics.service';
 import { CommunityService } from '../community/community.service';
 import { MusicService } from '../music/music.service';
 import { CandidatesService } from '../candidates/candidates.service';
+import { WorldService } from '../world/world.service';
 import { UploadStatus } from '@prisma/client';
 import { CHANNELS, CHANNEL_IDS, type ChannelId } from '../channels';
 
@@ -69,6 +70,7 @@ export class SchedulerService {
     private readonly community: CommunityService,
     private readonly music: MusicService,
     private readonly candidates: CandidatesService,
+    private readonly world: WorldService,
   ) {}
 
   // ─── 하루 1개 고품질 업로드 — 매일 17:00 KST (= 08:00 UTC) ───
@@ -413,6 +415,12 @@ export class SchedulerService {
     if (!upload) return { success: false, error: '업로드를 찾을 수 없습니다' };
     if (!['FAILED', 'AUDIO_GENERATED'].includes(upload.status)) {
       return { success: false, error: '재시도 불가 상태입니다 (FAILED 또는 AUDIO_GENERATED만 가능)' };
+    }
+    // 2번 채널 행은 썰 파이프라인으로 재시도하면 1번 채널에 잘못 올라감 (12/01 실제 사고: "바닷물이 분홍색인 호수의 비밀"이 땃쥐노땃쥐에 업로드)
+    // → 2번 채널 파이프라인으로 새로 제작 (장면 검색어는 저장 안 하므로 새 주제)
+    if ((upload.channel ?? 'main') !== 'main') {
+      this.logger.log(`재시도 [${upload.channel}] → 2번 채널 파이프라인으로 새로 제작: ${uploadId}`);
+      return this.world.run();
     }
 
     // 콘텐츠 생성 전에 실패했으면 처음부터 새로 실행

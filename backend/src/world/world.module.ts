@@ -14,5 +14,6 @@ import { WorldController } from './world.controller';
   imports: [UploadsModule, YoutubeModule, TtsModule, MusicModule, FootageModule, VideoModule],
   providers: [WorldService, WorldContentService, WorldVideoService],
   controllers: [WorldController],
+  exports: [WorldService],
 })
 export class WorldModule {}
