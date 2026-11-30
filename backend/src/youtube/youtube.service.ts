@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { google, youtube_v3 } from 'googleapis';
 import * as fs from 'fs';
 import * as path from 'path';
+import { CHANNELS, CHANNEL_IDS, WORLD_CATEGORY, type ChannelId } from '../channels';
 
 export interface UploadOptions {
   videoPath: string;
@@ -22,6 +23,7 @@ const CATEGORY_ID_MAP: Record<string, string> = {
   '유익한영상':       '27', // Education
   '이거누구잘못임?':  '22', // People & Blogs
   'Funny Stories':    '22', // People & Blogs
+  [WORLD_CATEGORY]:   '27', // Education
 };
 
 @Injectable()
@@ -29,7 +31,9 @@ export class YoutubeService {
   private readonly logger = new Logger(YoutubeService.name);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private readonly oauth2Client: any;
-  private readonly youtube: youtube_v3.Youtube;
+  private readonly youtube: youtube_v3.Youtube; // main 채널
+  // 채널별 클라이언트 (토큰 없는 채널은 제외 → 호출 시 에러)
+  private readonly clients = new Map<ChannelId, { auth: any; yt: youtube_v3.Youtube }>();
 
   constructor(private readonly config: ConfigService) {
     this.oauth2Client = new google.auth.OAuth2(
@@ -44,9 +48,28 @@ export class YoutubeService {
     }
 
     this.youtube = google.youtube({ version: 'v3', auth: this.oauth2Client });
+    this.clients.set('main', { auth: this.oauth2Client, yt: this.youtube });
+
+    for (const ch of CHANNEL_IDS.filter((c) => c !== 'main')) {
+      const token = config.get<string>(CHANNELS[ch].tokenEnv);
+      if (!token) continue;
+      const auth = new google.auth.OAuth2(config.getOrThrow('YOUTUBE_CLIENT_ID'), config.getOrThrow('YOUTUBE_CLIENT_SECRET'), config.getOrThrow('YOUTUBE_REDIRECT_URI'));
+      auth.setCredentials({ refresh_token: token });
+      this.clients.set(ch, { auth, yt: google.youtube({ version: 'v3', auth }) });
+    }
   }
 
-  async upload(options: UploadOptions): Promise<UploadResult> {
+  hasChannel(ch: ChannelId): boolean {
+    return this.clients.has(ch);
+  }
+
+  private client(ch: ChannelId) {
+    const c = this.clients.get(ch);
+    if (!c) throw new Error(`채널 ${ch} 토큰 없음 (${CHANNELS[ch].tokenEnv})`);
+    return c;
+  }
+
+  async upload(options: UploadOptions, channel: ChannelId = 'main'): Promise<UploadResult> {
     const { videoPath, title, description, tags, category } = options;
 
     const safeTitle = title.includes('#Shorts') ? title : `${title} #Shorts`;
@@ -54,7 +77,7 @@ export class YoutubeService {
 
     this.logger.log(`YouTube 업로드 시작: ${safeTitle}`);
 
-    const response = await this.youtube.videos.insert({
+    const response = await this.client(channel).yt.videos.insert({
       part: ['snippet', 'status'],
       requestBody: {
         snippet: {
@@ -84,16 +107,17 @@ export class YoutubeService {
     return { videoId, videoUrl };
   }
 
-  async getChannelVideoTitles(maxResults = 50): Promise<string[]> {
+  async getChannelVideoTitles(maxResults = 50, channel: ChannelId = 'main'): Promise<string[]> {
     try {
-      const channelRes = await this.youtube.channels.list({
+      const yt = this.client(channel).yt;
+      const channelRes = await yt.channels.list({
         part: ['contentDetails'],
         mine: true,
       });
       const uploadsPlaylistId = channelRes.data.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
       if (!uploadsPlaylistId) return [];
 
-      const res = await this.youtube.playlistItems.list({
+      const res = await yt.playlistItems.list({
         part: ['snippet'],
         playlistId: uploadsPlaylistId,
         maxResults,
@@ -171,9 +195,10 @@ export class YoutubeService {
   // 스코프 yt-analytics.readonly 필요. 기존 refresh_token에 없으면 403 → {} 반환 (재인증 전까지 graceful)
   async getRetentionStats(
     videoIds: string[],
+    channel: ChannelId = 'main',
   ): Promise<Record<string, { avgViewPercentage: number; avgViewDurationSec: number }>> {
     if (!videoIds.length) return {};
-    const analytics = google.youtubeAnalytics({ version: 'v2', auth: this.oauth2Client });
+    const analytics = google.youtubeAnalytics({ version: 'v2', auth: this.client(channel).auth });
     const result: Record<string, { avgViewPercentage: number; avgViewDurationSec: number }> = {};
     const endDate = new Date().toISOString().slice(0, 10);
     try {
@@ -202,8 +227,9 @@ export class YoutubeService {
 
   // 채널 일별 조회수 × 유입 경로 (YouTube Analytics) — rows: [day, insightTrafficSourceType, views]
   // 스코프 yt-analytics.readonly 필요. 실패 시 [] (분석은 계속)
-  async getChannelDailyBySource(days = 60): Promise<[string, string, number][]> {
-    const analytics = google.youtubeAnalytics({ version: 'v2', auth: this.oauth2Client });
+  async getChannelDailyBySource(days = 60, channel: ChannelId = 'main'): Promise<[string, string, number][]> {
+    if (!this.clients.has(channel)) return [];
+    const analytics = google.youtubeAnalytics({ version: 'v2', auth: this.client(channel).auth });
     const end = new Date();
     const start = new Date(end.getTime() - days * 86400000);
     try {
@@ -222,9 +248,9 @@ export class YoutubeService {
     }
   }
 
-  async setThumbnail(videoId: string, thumbnailPath: string): Promise<void> {
+  async setThumbnail(videoId: string, thumbnailPath: string, channel: ChannelId = 'main'): Promise<void> {
     try {
-      await this.youtube.thumbnails.set({
+      await this.client(channel).yt.thumbnails.set({
         videoId,
         media: {
           mimeType: path.extname(thumbnailPath).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg',
@@ -237,9 +263,9 @@ export class YoutubeService {
     }
   }
 
-  async deleteVideo(videoId: string): Promise<{ success: boolean }> {
-    this.logger.log(`YouTube 영상 삭제: ${videoId}`);
-    await this.youtube.videos.delete({ id: videoId });
+  async deleteVideo(videoId: string, channel: ChannelId = 'main'): Promise<{ success: boolean }> {
+    this.logger.log(`YouTube 영상 삭제 [${channel}]: ${videoId}`);
+    await this.client(channel).yt.videos.delete({ id: videoId });
     return { success: true };
   }
 

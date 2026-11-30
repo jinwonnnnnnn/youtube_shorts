@@ -1,4 +1,5 @@
 import { motion } from 'framer-motion';
+import { ChannelBadge } from '../components/ChannelBadge';
 import { useUploadList, useUploadStats, useSchedulerStatus, useTriggerPipeline } from '../hooks/useUploads';
 import { UploadCard } from '../components/UploadCard';
 import { useUploadStore } from '../stores/uploadStore';
@@ -35,7 +36,7 @@ export function DashboardPage() {
         {/* 헤더 */}
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-xl font-bold text-white">대시보드</h1>
+            <h1 className="text-xl font-bold text-white">대시보드<ChannelBadge /></h1>
             <p className="text-sm text-zinc-500 mt-0.5">YouTube Shorts 자동 업로드 현황</p>
           </div>
           <button

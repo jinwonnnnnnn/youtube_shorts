@@ -20,6 +20,7 @@ import { CommunityModule } from './community/community.module';
 import { MusicModule } from './music/music.module';
 import { CandidatesModule } from './candidates/candidates.module';
 import { LabModule } from './lab/lab.module';
+import { WorldModule } from './world/world.module';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { LabModule } from './lab/lab.module';
     MusicModule,
     CandidatesModule,
     LabModule,
+    WorldModule,
   ],
   controllers: [HealthController],
   providers: [PrismaService, DbKeepaliveService],

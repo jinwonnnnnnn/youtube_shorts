@@ -166,7 +166,7 @@ export class VideoService {
     return outputPath;
   }
 
-  private async buildConcatList(
+  async buildConcatList(
     frames: { framePath: string; start: number; end: number }[],
     concatListPath: string,
     totalDuration: number,
@@ -257,7 +257,7 @@ export class VideoService {
    * edge-tts 한국어 VTT는 공백 없이 전체 문장을 단일 큐에 넣기 때문에
    * VTT 텍스트 대신 원본 스크립트를 사용해 띄어쓰기를 보장한다.
    */
-  private buildChunksFromScript(
+  buildChunksFromScript(
     script: string,
     vttContent: string,
     totalDuration: number,
@@ -432,7 +432,7 @@ export class VideoService {
     }
   }
 
-  private getAudioDuration(audioPath: string): Promise<number> {
+  getAudioDuration(audioPath: string): Promise<number> {
     return new Promise((resolve, reject) => {
       ffmpeg.ffprobe(audioPath, (err, metadata) => {
         if (err) reject(err);
@@ -441,7 +441,7 @@ export class VideoService {
     });
   }
 
-  private cleanup(files: string[]): void {
+  cleanup(files: string[]): void {
     for (const f of files) {
       try { fs.unlinkSync(f); } catch { /* ignore */ }
     }

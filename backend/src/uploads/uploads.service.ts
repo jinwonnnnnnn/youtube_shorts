@@ -9,6 +9,7 @@ export type CreateUploadDto = {
   category: string;
   tags: string[];
   scheduledAt: Date;
+  channel?: string;
 };
 
 export type UpdateUploadDto = Partial<{
@@ -43,8 +44,10 @@ export class UploadsService {
     });
   }
 
-  async findAll(params?: { skip?: number; take?: number }): Promise<Upload[]> {
+  // channel 미지정 = 전체 (기존 호출부 호환). 채널별 화면·분석은 channel 지정
+  async findAll(params?: { skip?: number; take?: number; channel?: string }): Promise<Upload[]> {
     return this.prisma.upload.findMany({
+      where: params?.channel ? { channel: params.channel } : undefined,
       orderBy: { createdAt: 'desc' },
       skip: params?.skip,
       take: params?.take ?? 20,
@@ -67,16 +70,17 @@ export class UploadsService {
     });
   }
 
-  async getStats(): Promise<{
+  async getStats(channel?: string): Promise<{
     total: number;
     published: number;
     failed: number;
     successRate: number;
   }> {
+    const ch = channel ? { channel } : {};
     const [total, published, failed] = await Promise.all([
-      this.prisma.upload.count(),
-      this.prisma.upload.count({ where: { status: 'PUBLISHED' } }),
-      this.prisma.upload.count({ where: { status: 'FAILED' } }),
+      this.prisma.upload.count({ where: ch }),
+      this.prisma.upload.count({ where: { ...ch, status: 'PUBLISHED' } }),
+      this.prisma.upload.count({ where: { ...ch, status: 'FAILED' } }),
     ]);
 
     const successRate = total > 0 ? Math.round((published / total) * 100) : 0;

@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { ChannelBadge } from '../components/ChannelBadge';
+import { useChannelStore } from '../stores/channelStore';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import type { StoryCandidate, CandidateStatus } from '../types/candidate';
@@ -12,6 +14,7 @@ const STATUS_META: Record<CandidateStatus, { label: string; cls: string }> = {
 
 export function CandidatesPage() {
   const qc = useQueryClient();
+  const channel = useChannelStore((s) => s.channel);
   const [filter, setFilter] = useState<CandidateStatus | ''>('');
   const { data: candidates = [], isLoading } = useQuery({
     queryKey: ['candidates', filter],
@@ -28,12 +31,25 @@ export function CandidatesPage() {
   const approvedCount = candidates.filter((c) => c.status === 'APPROVED' || c.status === 'PENDING').length;
   const rejectedCount = candidates.filter((c) => c.status === 'REJECTED').length;
 
+  if (channel === 'world') {
+    return (
+      <div className="flex-1 overflow-auto bg-zinc-950 p-6">
+        <div className="max-w-4xl mx-auto">
+          <h1 className="text-xl font-bold text-white mb-1">콘텐츠 승인<ChannelBadge /></h1>
+          <p className="mt-4 text-sm text-zinc-400 bg-zinc-900 border border-zinc-800 rounded-xl p-5">
+            어라운드월드는 승인 없이 매일 19:00 KST에 주제를 자동으로 골라 업로드해요. 콘텐츠 승인은 땃쥐노땃쥐(썰) 채널 전용이에요.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex-1 overflow-auto bg-zinc-950 p-6">
       <div className="max-w-4xl mx-auto">
         <div className="flex items-center justify-between mb-2">
           <div>
-            <h1 className="text-xl font-bold text-white mb-1">콘텐츠 승인</h1>
+            <h1 className="text-xl font-bold text-white mb-1">콘텐츠 승인<ChannelBadge /></h1>
             <p className="text-sm text-zinc-500">
               후보는 <b className="text-green-400">기본 승인</b> 상태입니다. <b className="text-red-400">거절</b>하지 않으면 매일 17시에 자동 업로드됩니다.
             </p>

@@ -8,6 +8,7 @@ datasource db {
 
 model Upload {
   id           String       @id @default(cuid())
+  channel      String       @default("main") // ChannelId (src/channels.ts) — main: 썰 채널, world: 해외 지식 채널
   title        String
   description  String
   script       String       @db.Text
@@ -26,6 +27,8 @@ model Upload {
   uploadedAt   DateTime?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
+
+  @@index([channel, createdAt])
 }
 
 enum UploadStatus {

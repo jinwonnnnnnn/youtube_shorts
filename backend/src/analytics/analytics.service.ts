@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { ConfigService } from '@nestjs/config';
+import { type ChannelId } from '../channels';
 import Anthropic from '@anthropic-ai/sdk';
 import { YoutubeService } from '../youtube/youtube.service';
 import { UploadsService } from '../uploads/uploads.service';
@@ -75,8 +76,9 @@ export interface ChannelInsight {
 export class AnalyticsService implements OnModuleInit {
   private readonly logger = new Logger(AnalyticsService.name);
   private readonly client: Anthropic;
-  private insight: ChannelInsight | null = null;
-  private performances: VideoPerformance[] = [];
+  // 채널별 최신 분석 (main: 썰 채널 — 전체 분석·LLM 제안 / world: 해외 지식 — 통계·유입 경로만)
+  private readonly insights = new Map<ChannelId, ChannelInsight>();
+  private readonly performancesBy = new Map<ChannelId, VideoPerformance[]>();
 
   constructor(
     private readonly youtube: YoutubeService,
@@ -87,7 +89,10 @@ export class AnalyticsService implements OnModuleInit {
   }
 
   async onModuleInit() {
-    setTimeout(() => this.analyze().catch(() => {}), 60_000);
+    setTimeout(async () => {
+      await this.analyze('main').catch(() => {});
+      if (this.youtube.hasChannel('world')) await this.analyze('world').catch(() => {});
+    }, 60_000);
   }
 
   // 매일 04:00 KST (19:00 UTC) — 후보 생성(05:00 KST)·업로드(17:00 KST) 전에 최신 개선안을 만들어 두기 위함
@@ -98,6 +103,7 @@ export class AnalyticsService implements OnModuleInit {
       return null;
     });
     if (insight) await this.reportToDiscord(insight).catch((e) => this.logger.warn(`분석 리포트 전송 실패: ${e.message}`));
+    if (this.youtube.hasChannel('world')) await this.analyze('world').catch((e) => this.logger.warn(`[world] 정기 분석 실패: ${e.message}`));
   }
 
   // 매일 분석 후 에이전트가 먼저 제안 — 급락 경보 + 개선안 (사람이 먼저 알아채기 전에)
@@ -143,11 +149,11 @@ export class AnalyticsService implements OnModuleInit {
     this.logger.log(`분석 리포트 Discord 전송 (급락 ${r ? 'O' : 'X'}, 제안 ${insight.proposals.length}개)`);
   }
 
-  async analyze(): Promise<ChannelInsight> {
-    this.logger.log('채널 성과 분석 시작...');
+  async analyze(channel: ChannelId = 'main'): Promise<ChannelInsight> {
+    this.logger.log(`채널 성과 분석 시작 [${channel}]...`);
 
-    // 1. DB → 게시된 영상 목록
-    const uploads = await this.uploads.findAll({ take: 100 });
+    // 1. DB → 게시된 영상 목록 (이 채널만)
+    const uploads = await this.uploads.findAll({ take: 100, channel });
     const published = uploads.filter((u) => u.status === 'PUBLISHED' && u.youtubeId);
 
     // 2. YouTube 통계 수집
@@ -163,7 +169,7 @@ export class AnalyticsService implements OnModuleInit {
       for (let i = 0; i < videoIds.length; i += 50) {
         Object.assign(statsMap, await this.youtube.getVideoStats(videoIds.slice(i, i + 50)).catch(() => ({})));
       }
-      const retention = await this.youtube.getRetentionStats(videoIds).catch(() => ({} as Record<string, { avgViewPercentage: number; avgViewDurationSec: number }>));
+      const retention = await this.youtube.getRetentionStats(videoIds, channel).catch(() => ({} as Record<string, { avgViewPercentage: number; avgViewDurationSec: number }>));
 
       const now = Date.now();
       performances = published.map((u) => {
@@ -212,7 +218,7 @@ export class AnalyticsService implements OnModuleInit {
     }
 
     // 분석 페이지 표에는 YouTube에 살아 있는 영상만 (삭제·비공개 영상의 0뷰 행 제거)
-    this.performances = performances.filter((v) => v.views > 0);
+    this.performancesBy.set(channel, performances.filter((v) => v.views > 0));
 
     // 3. 업로드 시간대별 성과 분석
     const hourBuckets: Record<number, number[]> = {};
@@ -229,6 +235,23 @@ export class AnalyticsService implements OnModuleInit {
     const bestPostingHour = bestHour
       ? `${bestHour[0]}시 (평균 ${Math.round(bestHour[1].reduce((s, x) => s + x, 0) / bestHour[1].length).toLocaleString()}회)`
       : '데이터 부족';
+
+    // 2번 채널: 영상 수가 적은 초기 → 통계·유입 경로만 (경쟁 벤치마크·LLM 제안은 썰 채널 전용)
+    if (channel !== 'main') {
+      const live = performances.filter((v) => v.views > 0);
+      const dailySeries = toDailySeries(await this.youtube.getChannelDailyBySource(60, channel));
+      const insight: ChannelInsight = {
+        topCategories: categoryAvg, titlePatterns: [], contentRecommendations: [], recommendedTopics: [], bestPostingHour,
+        promptHints: '', retentionInsights: [], retentionSummary: summarizeRetention(live), variants: [], regression: null, proposals: [],
+        dailySeries, hits: analyzeHits(dailySeries.slice(0, Math.max(0, dailySeries.length - 2))), events: [],
+        analyzedAt: new Date().toISOString(), videoCount: live.length, avgViews: Math.round(avgViews),
+        avgEngagement: Math.round(avgEngagement * 10) / 10,
+        topVideos: [...live].sort((a, b) => b.viewsPerDay - a.viewsPerDay).slice(0, 5), topCompetitors: [], competitorByCategory: {},
+      };
+      this.insights.set(channel, insight);
+      this.logger.log(`분석 완료 [${channel}]: 영상 ${live.length}개`);
+      return insight;
+    }
 
     // 4. 경쟁 채널 벤치마킹
     this.logger.log('경쟁 채널 쇼츠 검색 중...');
@@ -433,11 +456,11 @@ JSON으로만 응답하세요:
       competitorByCategory,
     };
 
-    this.insight = insight;
+    this.insights.set('main', insight);
     this.logger.log(`분석 완료: 내 채널 ${performances.length}개, 경쟁 영상 ${allCompetitors.length}개`);
     return insight;
   }
 
-  getInsight(): ChannelInsight | null { return this.insight; }
-  getPerformances(): VideoPerformance[] { return this.performances; }
+  getInsight(channel: ChannelId = 'main'): ChannelInsight | null { return this.insights.get(channel) ?? null; }
+  getPerformances(channel: ChannelId = 'main'): VideoPerformance[] { return this.performancesBy.get(channel) ?? []; }
 }

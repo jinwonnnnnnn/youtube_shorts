@@ -41,6 +41,17 @@ export class FootageService {
     return footagePath;
   }
 
+  // 2번 채널용: 검색어당 세로 클립 1개 다운로드 (minSec 이상 길이 우선, 이미 쓴 영상 id 제외)
+  async downloadClip(query: string, minSec: number, outPath: string, exclude: Set<string> = new Set()): Promise<{ path: string; duration: number; id: string }> {
+    const apiKey = this.config.get<string>('PEXELS_API_KEY');
+    if (!apiKey) throw new Error('PEXELS_API_KEY not configured');
+    const videos = (await this.searchPexels(query, apiKey)).filter((v) => !exclude.has(v.id));
+    if (!videos.length) throw new Error(`Pexels 검색 결과 없음: ${query}`);
+    const pick = videos.find((v) => v.duration >= minSec) ?? [...videos].sort((a, b) => b.duration - a.duration)[0];
+    await this.downloadFile(pick.url, outPath);
+    return { path: outPath, duration: pick.duration, id: pick.id };
+  }
+
   async extractFrameAt(videoPath: string, timeSec: number, outputPng: string): Promise<void> {
     const tryExtract = (t: number) =>
       new Promise<void>((resolve, reject) => {
@@ -64,8 +75,8 @@ export class FootageService {
     }
   }
 
-  private async searchPexels(query: string, apiKey: string): Promise<{ url: string; duration: number }[]> {
-    const url = `https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&per_page=10&orientation=portrait&size=medium`;
+  private async searchPexels(query: string, apiKey: string): Promise<{ url: string; duration: number; id: string }[]> {
+    const url = `https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&per_page=15&orientation=portrait&size=medium`;
     const data = await this.fetchJson(url, { Authorization: apiKey }) as Record<string, unknown>;
     const videos = (data.videos as unknown[]) ?? [];
 
@@ -81,7 +92,7 @@ export class FootageService {
           files.find((f) => f.quality === 'hd' && Number(f.height) > Number(f.width)) ??
           files.find((f) => Number(f.height) > Number(f.width)) ??
           files[0];
-        return { url: String(file?.link ?? ''), duration: vid.duration as number };
+        return { url: String(file?.link ?? ''), duration: vid.duration as number, id: String(vid.id ?? '') };
       })
       .filter((v) => v.url);
   }

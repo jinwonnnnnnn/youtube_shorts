@@ -1,5 +1,6 @@
 import { Controller, Get, Delete, Param, Query, Redirect } from '@nestjs/common';
 import { YoutubeService } from './youtube.service';
+import { toChannelId } from '../channels';
 
 @Controller('youtube')
 export class YoutubeController {
@@ -15,15 +16,15 @@ export class YoutubeController {
 
   // GET /youtube/callback?code=... → refresh token 출력 (최초 1회)
   @Delete(':videoId')
-  deleteVideo(@Param('videoId') videoId: string) {
-    return this.youtubeService.deleteVideo(videoId);
+  deleteVideo(@Param('videoId') videoId: string, @Query('channel') channel?: string) {
+    return this.youtubeService.deleteVideo(videoId, toChannelId(channel));
   }
 
   @Get('callback')
   async handleCallback(@Query('code') code: string) {
     const refreshToken = await this.youtubeService.exchangeCodeForRefreshToken(code);
     return {
-      message: '아래 refresh token을 .env의 YOUTUBE_REFRESH_TOKEN에 저장하세요.',
+      message: '아래 refresh token을 저장하세요 — 1번 채널: YOUTUBE_REFRESH_TOKEN / 2번 채널: YOUTUBE_REFRESH_TOKEN_2 (덮어쓰기 주의)',
       refreshToken,
     };
   }

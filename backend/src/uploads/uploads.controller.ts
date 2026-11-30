@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Delete, Param, Query, ParseIntPipe, DefaultValuePipe } from '@nestjs/common';
 import { UploadsService } from './uploads.service';
+import { toChannelId } from '../channels';
 
 @Controller('uploads')
 export class UploadsController {
@@ -9,13 +10,14 @@ export class UploadsController {
   findAll(
     @Query('skip', new DefaultValuePipe(0), ParseIntPipe) skip: number,
     @Query('take', new DefaultValuePipe(20), ParseIntPipe) take: number,
+    @Query('channel') channel?: string,
   ) {
-    return this.uploadsService.findAll({ skip, take });
+    return this.uploadsService.findAll({ skip, take, channel: channel ? toChannelId(channel) : undefined });
   }
 
   @Get('stats')
-  getStats() {
-    return this.uploadsService.getStats();
+  getStats(@Query('channel') channel?: string) {
+    return this.uploadsService.getStats(channel ? toChannelId(channel) : undefined);
   }
 
   @Get('failed')

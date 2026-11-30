@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { ChannelBadge } from '../components/ChannelBadge';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useChannelStore } from '../stores/channelStore';
 import { api } from '../lib/api';
 import { DailyTrafficChart, VideoViewsChart, type DailyPoint, type ChannelEvent } from '../components/Charts';
 
@@ -115,23 +117,24 @@ function categoryColor(cat: string): string {
 
 export function AnalyticsPage() {
   const queryClient = useQueryClient();
+  const channel = useChannelStore((s) => s.channel);
   const [competitorTab, setCompetitorTab] = useState<string>('all');
 
   const { data: insight, isLoading: insightLoading } = useQuery<ChannelInsight | null>({
-    queryKey: ['analytics', 'insight'],
-    queryFn: () => api.analytics.insight(),
+    queryKey: ['analytics', channel, 'insight'],
+    queryFn: () => api.analytics.insight(channel),
     refetchInterval: 5 * 60_000,
     select: (d) => (d && 'videoCount' in d ? (d as ChannelInsight) : null),
   });
 
   const { data: performances = [], isLoading: perfLoading } = useQuery<VideoPerf[]>({
-    queryKey: ['analytics', 'performance'],
-    queryFn: () => api.analytics.performance(),
+    queryKey: ['analytics', channel, 'performance'],
+    queryFn: () => api.analytics.performance(channel),
     refetchInterval: 5 * 60_000,
   });
 
   const analyzeMut = useMutation({
-    mutationFn: () => api.analytics.analyze(),
+    mutationFn: () => api.analytics.analyze(channel),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['analytics'] }),
   });
 
@@ -155,7 +158,7 @@ export function AnalyticsPage() {
         {/* 헤더 */}
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-xl font-bold text-white">채널 성과 분석</h1>
+            <h1 className="text-xl font-bold text-white">채널 성과 분석<ChannelBadge /></h1>
             <p className="text-xs text-zinc-500 mt-0.5">
               {insight
                 ? `마지막 분석: ${new Date(insight.analyzedAt).toLocaleString('ko-KR')}`

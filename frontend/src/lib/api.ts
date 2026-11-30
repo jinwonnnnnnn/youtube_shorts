@@ -15,16 +15,19 @@ export const api = {
     clear: () => client.delete('/candidates').then((r) => r.data),
   },
   uploads: {
-    list: (skip = 0, take = 20) =>
-      client.get<Upload[]>('/uploads', { params: { skip, take } }).then((r) => r.data),
+    list: (skip = 0, take = 20, channel = 'main') =>
+      client.get<Upload[]>('/uploads', { params: { skip, take, channel } }).then((r) => r.data),
     one: (id: string) => client.get<Upload>(`/uploads/${id}`).then((r) => r.data),
-    stats: () => client.get<UploadStats>('/uploads/stats').then((r) => r.data),
+    stats: (channel = 'main') => client.get<UploadStats>('/uploads/stats', { params: { channel } }).then((r) => r.data),
     delete: (id: string) => client.delete(`/uploads/${id}`).then((r) => r.data),
   },
   analytics: {
-    insight: () => client.get('/analytics').then((r) => r.data),
-    performance: () => client.get('/analytics/performance').then((r) => r.data),
-    analyze: () => client.post('/analytics/analyze').then((r) => r.data),
+    insight: (channel = 'main') => client.get('/analytics', { params: { channel } }).then((r) => r.data),
+    performance: (channel = 'main') => client.get('/analytics/performance', { params: { channel } }).then((r) => r.data),
+    analyze: (channel = 'main') => client.post('/analytics/analyze', null, { params: { channel } }).then((r) => r.data),
+  },
+  world: {
+    run: () => client.post<{ success: boolean; uploadId?: string; url?: string; error?: string }>('/world/run').then((r) => r.data),
   },
   scheduler: {
     trigger: () => client.post<{ success: boolean; uploadId?: string; error?: string }>('/scheduler/trigger').then((r) => r.data),

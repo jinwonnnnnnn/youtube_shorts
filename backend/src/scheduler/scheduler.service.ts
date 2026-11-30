@@ -17,6 +17,7 @@ import { CommunityService } from '../community/community.service';
 import { MusicService } from '../music/music.service';
 import { CandidatesService } from '../candidates/candidates.service';
 import { UploadStatus } from '@prisma/client';
+import { CHANNELS, CHANNEL_IDS, type ChannelId } from '../channels';
 
 // ─── 카테고리별 쿠팡 파트너스 링크 ──────────────────────────────────────────
 // 실제 링크: https://partners.coupang.com 에서 발급 후 교체
@@ -81,26 +82,30 @@ export class SchedulerService {
   // 업로드 후 14일 지났는데도 조회수 300 미만이면 삭제 (최근 영상은 성장 여지 보호)
   @Cron('0 21 * * 0', { timeZone: 'UTC' })
   async weeklyCleanup() {
-    this.logger.log('=== 주간 저조 영상 자동 정리 (14일+ & 300뷰 미만) ===');
-    let r: Awaited<ReturnType<typeof this.cleanupLowPerformingVideos>> | null = null;
-    let err = '';
-    try {
-      r = await this.cleanupLowPerformingVideos(300, 0, 14);
-    } catch (e) {
-      err = e instanceof Error ? e.message : String(e);
-      this.logger.warn(`주간 정리 실패: ${err}`);
+    // 채널별로 정리 (2번 채널은 토큰이 있을 때만)
+    for (const ch of CHANNEL_IDS.filter((c) => this.youtube.hasChannel(c))) {
+      this.logger.log(`=== 주간 저조 영상 자동 정리 [${ch}] (14일+ & 300뷰 미만) ===`);
+      let r: Awaited<ReturnType<typeof this.cleanupLowPerformingVideos>> | null = null;
+      let err = '';
+      try {
+        r = await this.cleanupLowPerformingVideos(300, 0, 14, false, ch);
+      } catch (e) {
+        err = e instanceof Error ? e.message : String(e);
+        this.logger.warn(`주간 정리 실패 [${ch}]: ${err}`);
+      }
+      if (r) this.logger.log(`주간 정리 완료 [${ch}]: 삭제 ${r.deleted} / 보존 ${r.kept} / 스킵 ${r.skipped}`);
+      if (!err && r?.log[0] === '게시된 영상 없음') continue;
+      // 결과를 Discord로 보고 — 정리가 조용히 실패해도 알 수 있게 (2026-11: 52개 미삭제를 뒤늦게 발견)
+      const failures = r?.log.filter((l) => l.startsWith('[삭제실패]')) ?? [];
+      await this.sendDiscordEmbed({
+        title: `${r && failures.length === 0 ? '🧹 주간 저조 영상 정리 완료' : '⚠️ 주간 저조 영상 정리 문제'} — ${CHANNELS[ch].name}`,
+        description: r
+          ? `삭제 **${r.deleted}** / 보존 ${r.kept} / 스킵 ${r.skipped}` +
+            (failures.length ? `\n\n삭제 실패 ${failures.length}건:\n${failures.slice(0, 5).join('\n').slice(0, 1500)}` : '')
+          : `정리 중단: ${err.slice(0, 1500)}`,
+        color: r && failures.length === 0 ? 0x44bb66 : 0xff4444,
+      });
     }
-    if (r) this.logger.log(`주간 정리 완료: 삭제 ${r.deleted} / 보존 ${r.kept} / 스킵 ${r.skipped}`);
-    // 결과를 Discord로 보고 — 정리가 조용히 실패해도 알 수 있게 (2026-11: 52개 미삭제를 뒤늦게 발견)
-    const failures = r?.log.filter((l) => l.startsWith('[삭제실패]')) ?? [];
-    await this.sendDiscordEmbed({
-      title: r && failures.length === 0 ? '🧹 주간 저조 영상 정리 완료' : '⚠️ 주간 저조 영상 정리 문제',
-      description: r
-        ? `삭제 **${r.deleted}** / 보존 ${r.kept} / 스킵 ${r.skipped}` +
-          (failures.length ? `\n\n삭제 실패 ${failures.length}건:\n${failures.slice(0, 5).join('\n').slice(0, 1500)}` : '')
-        : `정리 중단: ${err.slice(0, 1500)}`,
-      color: r && failures.length === 0 ? 0x44bb66 : 0xff4444,
-    });
   }
 
   private async sendDiscordEmbed(embed: { title: string; description: string; color: number }): Promise<void> {
@@ -149,7 +154,7 @@ export class SchedulerService {
       this.agentEvents.emit('content', 'working', 'Google 트렌딩 분석 중...', { category: lockKey });
       this.logger.log('[1/4] 트렌딩 분석 + Claude 콘텐츠 생성 중...');
       const [recentUploads, googleTrends, channelTitles] = await Promise.all([
-        this.uploads.findAll({ take: 20 }),
+        this.uploads.findAll({ take: 20, channel: 'main' }),
         this.trends.getKoreanTrending(),
         this.youtube.getChannelVideoTitles(50),
       ]);
@@ -493,14 +498,15 @@ export class SchedulerService {
     keepPerCategory = 3,
     minAgeDays = 14,
     dryRun = false,
+    channel: ChannelId = 'main',
   ): Promise<{ deleted: number; kept: number; skipped: number; log: string[] }> {
-    this.logger.log(`=== 저조 영상 정리 시작${dryRun ? ' [DRY-RUN: 삭제 안 함]' : ''} (기준: ${minViews}뷰, 보존 ${keepPerCategory}개/카테고리, 최소 ${minAgeDays}일) ===`);
+    this.logger.log(`=== 저조 영상 정리 시작 [${channel}]${dryRun ? ' [DRY-RUN: 삭제 안 함]' : ''} (기준: ${minViews}뷰, 보존 ${keepPerCategory}개/카테고리, 최소 ${minAgeDays}일) ===`);
 
     const log: string[] = [];
     let deleted = 0, kept = 0, skipped = 0;
 
     // 1. 게시된 영상 전체 로드
-    const all = await this.uploads.findAll({ take: 200 });
+    const all = await this.uploads.findAll({ take: 200, channel });
     const published = all.filter((u) => u.status === 'PUBLISHED' && u.youtubeId);
 
     if (published.length === 0) {
@@ -532,7 +538,7 @@ export class SchedulerService {
       if (action === 'skip-no-stats') { log.push(`[스킵-통계없음] [${cat}] "${t}" (YouTube에서 조회 안 됨)`); skipped++; continue; }
       if (dryRun) { log.push(`[삭제예정] [${cat}] "${t}" ${views}뷰 (${ageDays}일 경과)`); deleted++; continue; }
       try {
-        await this.youtube.deleteVideo(u.youtubeId);
+        await this.youtube.deleteVideo(u.youtubeId, channel);
         // DB 행은 지우지 않고 DELETED로 표시 — 중복 소재 방지가 "이미 쓴 썰"을 기억하도록 (11/17 호떡 썰 재등장 사고)
         await this.uploads.updateStatus(u.id, 'DELETED');
         log.push(`[삭제] [${cat}] "${t}" ${views}뷰 (${ageDays}일 경과)`);

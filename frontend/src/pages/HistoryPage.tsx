@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChannelBadge } from '../components/ChannelBadge';
 import { useUploadList, useDeleteUpload, useRetryUpload } from '../hooks/useUploads';
 import { StatusBadge } from '../components/StatusBadge';
 import type { Upload } from '../types/upload';
@@ -68,7 +69,7 @@ export function HistoryPage() {
       <div className="max-w-5xl mx-auto">
         <div className="flex items-center justify-between mb-6">
           <div>
-            <h1 className="text-xl font-bold text-white mb-1">업로드 기록</h1>
+            <h1 className="text-xl font-bold text-white mb-1">업로드 기록<ChannelBadge /></h1>
             <p className="text-sm text-zinc-500">전체 자동 업로드 이력</p>
           </div>
           <div className="flex gap-2">

@@ -20,6 +20,7 @@ const OPENAI_VOICES: Record<string, string> = {
   'Funny Stories': 'alloy',
   '이거누구잘못임?': 'alloy',
   '유익한영상': 'alloy',
+  '해외지식': 'alloy',
 };
 // 재생 속도 (쇼츠 몰입감) — 환경변수 OPENAI_TTS_SPEED로 덮어쓰기 가능
 const OPENAI_SPEED = 1.2;
@@ -31,6 +32,8 @@ const OPENAI_INSTRUCTIONS: Record<string, string> = {
   'Funny Stories': `Speak in natural, casual Korean, like telling a funny story to a friend. ${STEADY}`,
   '이거누구잘못임?': `Speak in natural Korean, like sharing a relationship dilemma and asking for judgment. ${STEADY}`,
   '유익한영상': `Speak in clear, friendly, trustworthy Korean, like explaining a useful life tip. ${STEADY}`,
+  // 2번 채널 어라운드월드 — 다큐 내레이터 톤
+  '해외지식': `Speak in clear, calm Korean like a curious documentary narrator explaining a fascinating fact. ${STEADY}`,
 };
 
 @Injectable()

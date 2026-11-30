@@ -1,3 +1,4 @@
+import { toChannelId } from '../channels';
 import { Controller, Post, Get, Query } from '@nestjs/common';
 import { AgentService } from './agent.service';
 import { SchedulerService } from '../scheduler/scheduler.service';
@@ -35,12 +36,14 @@ export class AgentController {
     @Query('keepPerCategory') keepPerCategory = '3',
     @Query('minAgeDays') minAgeDays = '14',
     @Query('dryRun') dryRun = 'false',
+    @Query('channel') channel?: string,
   ) {
     return this.scheduler.cleanupLowPerformingVideos(
       parseInt(minViews),
       parseInt(keepPerCategory),
       parseInt(minAgeDays),
       /^(1|true)$/i.test(dryRun),
+      toChannelId(channel),
     );
   }
 }
