@@ -10,6 +10,7 @@ import { MusicService } from '../music/music.service';
 import { CHANNELS, WORLD_CATEGORY } from '../channels';
 import { WorldContentService } from './world-content.service';
 import { WorldVideoService } from './world-video.service';
+import { creditLine } from './commons';
 
 // 2번 채널 "어라운드월드" 파이프라인 — 해외 지식 대본 → TTS → 장면별 실사 영상 → 업로드 (channel='world')
 @Injectable()
@@ -47,11 +48,13 @@ export class WorldService {
         this.youtube.getChannelVideoTitles(50, 'world'),
       ]);
       const used = [...new Set([...mine.map((u) => u.title).filter(Boolean), ...onChannel])];
-      const story = await this.content.generate(used);
-      this.logger.log(`[world] 대본: "${story.title}" (${story.script.length}자, 장면 ${story.scenes.map((s) => s.query).join(' / ')})`);
-      const description = `${story.description}\n\n🎞 영상 소스: Pexels (무료 라이선스)`;
+      // 이미 쓴 커먼즈 영상 (sourceUrl에 원본 URL 저장)
+      const usedClips = new Set(mine.map((u) => u.sourceUrl).filter((x): x is string => !!x));
+      const story = await this.content.generate(used, usedClips);
+      this.logger.log(`[world] 대본: "${story.title}" (${story.script.length}자, 영상 "${story.clip.title}")`);
+      const description = `${story.description}\n\n${creditLine(story.clip)}`;
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.SCRIPT_GENERATED, {
-        title: story.title, description, script: story.script, tags: story.tags,
+        title: story.title, description, script: story.script, tags: story.tags, sourceUrl: story.clip.url,
       });
 
       // 2. 음성
@@ -61,7 +64,7 @@ export class WorldService {
       // 3. 영상
       const musicPath = (await this.music.getMusicPath('유익한영상', 60).catch(() => null)) ?? undefined;
       const videoPath = await this.worldVideo.assemble({ story, audioPath, vttPath, uploadId: upload.id, musicPath });
-      upload = await this.uploads.updateStatus(upload.id, UploadStatus.VIDEO_ASSEMBLED, { videoPath, visualStyle: 'pexels-motion' });
+      upload = await this.uploads.updateStatus(upload.id, UploadStatus.VIDEO_ASSEMBLED, { videoPath, visualStyle: 'commons-clip' });
 
       // 4. 업로드 (2번 채널 토큰)
       await this.uploads.updateStatus(upload.id, UploadStatus.UPLOADING);

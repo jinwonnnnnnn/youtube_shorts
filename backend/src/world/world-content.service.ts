@@ -1,32 +1,42 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
-import { parseWorldStory, type WorldStory } from './world-plan';
+import { parseKeywords, parseWorldPick, type WorldStory } from './world-plan';
+import { commonsSearchUrl, parseCommonsSearch, type CommonsClip } from './commons';
 import { titleSimilarity, TITLE_SIM_THRESHOLD } from '../candidates/dedupe';
 
-// 2번 채널 "어라운드월드" — 해외 지식·문화·호기심 (레퍼런스: 임팩트파일 "해외 지식·문화 이야기" 재생목록)
-// 화면은 Pexels 무료 실사 영상 → 장면 검색어를 대본과 함께 생성
-const WORLD_PROMPT = `너는 유튜브 쇼츠 채널 "어라운드월드"의 작가야. 해외의 신기한 실제 현상·문화·기술·자연·역사 이야기를 한국어로 짧게 설명하는 채널이야.
+// 2번 채널 "어라운드월드" — 레퍼런스(임팩트파일 "해외 지식·문화 이야기"): 신기한 실제 장면 1개 + 왜 그런지 설명
+// 12/01 사용자 피드백 "전혀 상관없는 영상" → 주제 먼저(Pexels 검색) 방식 폐기, **영상을 먼저 고르고 그 영상을 설명하는 대본**
+const UA = 'AroundWorldShortsBot/1.0 (+https://youtube-shorts-jw.fly.dev)';
+const MODEL = 'claude-opus-4-8';
 
-[잘 되는 예시 제목 — 이 결을 따를 것]
-- 누에 한 마리가 뽑아낸 실, 철보다 강한 이유
-- 사람 없이 돌아가는 수백 년 전 자동 기계의 비밀
-- 태양계를 반으로 자르면 이런 모습이 나옵니다
-- 사라진 한국의 초가집, 영국은 짓는다고?!
-- 개구리가 농약을 대신한다고요? 믿기 힘든 포도밭 이야기
-- 물고기 떼가 왜 이렇게 모일까 베이트볼의 신호
-- 새 돌 많은데 왜 굳이 30년 된 옛집 돌만 쓰는 걸까
+const KEYWORD_PROMPT = (avoid: string[]) => `유튜브 쇼츠 채널 "어라운드월드"용 영상을 Wikimedia Commons에서 찾으려 해.
+화면만 봐도 "이게 뭐지?" 싶은 **해외의 실제 장면**을 찾을 영어 검색어 14개를 만들어줘.
 
-[규칙]
-1. 주제: 해외(한국 밖)의 실제로 존재하는 현상·관습·기술·자연. 널리 검증된 사실만 — 지어내기·과장·불확실한 수치 금지.
-2. 화면은 무료 스톡 영상(Pexels)으로 채운다 → **스톡 영상으로 찍혀 있을 법한 장면**이 나오는 주제를 고를 것 (특정 인물·특정 사건 장면이 필요한 주제 금지).
-3. 대본: 180~260자 (25~35초). 첫 문장 = 화면을 보는 순간 "이게 뭐지?" 하는 궁금증 질문 또는 놀라운 사실. 이어서 이유·원리를 쉬운 말로, 마지막 문장은 짧은 여운/반전 사실. 구어체 존댓말("~입니다", "~거든요"). 이모지·특수기호 금지.
-4. 제목: 30자 이내, 궁금증 유발 ("~의 비밀", "~인 이유", "~라고요?").
-5. scenes: 대본 흐름 순서대로 5개. 각 query는 Pexels에서 실제로 검색될 **영어 2~4단어의 구체적 장면** (예: "silkworm cocoon", "school of fish underwater", "thatched roof cottage"). 추상어(science, history) 금지.
-6. fallbackQuery: 주제 전체를 대표하는 넓은 영어 검색어 1개.
+좋은 예 (이런 결): silkworm spinning silk, mechanical automaton, thatching roof, geyser eruption, lava flow, glassblowing,
+blacksmith forging, salt flats, hydraulic press, bioluminescence, octopus, weaving loom, traditional boat building, dust devil
+- 1~3단어, 구체적인 사물·현상·기술·동물·공예 (추상어·사람 이름·국가명만 단독 금지)
+- 실제로 촬영된 영상이 있을 법한 것
+${avoid.length ? `- 이미 다룬 주제와 겹치지 말 것: ${avoid.slice(0, 60).join(' / ')}` : ''}
 
-JSON만 출력:
-{"title":"...","script":"...","description":"2~3문장 설명 + 해시태그 3개","tags":["...","..."],"scenes":[{"query":"..."}],"fallbackQuery":"..."}`;
+JSON 배열만 출력: ["...", "..."]`;
+
+const PICK_PROMPT = (n: number, avoid: string[]) => `위 ${n}개는 Wikimedia Commons의 실제 영상 후보야 (각 이미지 = 그 영상의 한 장면, 번호·제목·설명·길이 포함).
+유튜브 쇼츠 채널 "어라운드월드"(해외의 신기한 실제 장면을 한국어로 짧게 설명) 영상 1개를 만들 후보를 골라줘.
+
+[고르는 기준]
+- 화면을 보는 순간 "이게 뭐지?" 하는 신기하고 구체적인 장면 (움직임이 있는 실제 촬영)
+- 탈락: 사람이 말만 하는 장면, 슬라이드·도표·현미경 실험, 화질이 나쁘거나 무엇인지 알 수 없는 장면
+- 전부 별로면 pick -1
+${avoid.length ? `- 이미 다룬 주제와 같은 대상이면 탈락: ${avoid.slice(0, 60).join(' / ')}` : ''}
+
+[대본 규칙]
+- **고른 영상에 실제로 보이는 것**을 설명할 것 (영상에 없는 장면 묘사 금지). 영상 제목·설명의 사실 + 널리 검증된 상식만, 지어내기·불확실한 수치 금지
+- 180~260자 (25~35초). 첫 문장 = 화면을 가리키는 궁금증 질문 또는 놀라운 사실 ("지금 보시는 이건 ~입니다" 류). 이어서 원리·이유를 쉬운 말로, 마지막은 짧은 여운
+- 구어체 존댓말("~입니다", "~거든요"), 이모지·특수기호 금지
+- 제목: 30자 이내 궁금증형 ("~의 비밀", "~인 이유", "~라고요?")
+
+JSON만 출력: {"pick": 번호, "title": "...", "script": "...", "description": "2~3문장 + 해시태그 3개", "tags": ["..."]}`;
 
 @Injectable()
 export class WorldContentService {
@@ -37,28 +47,84 @@ export class WorldContentService {
     this.client = new Anthropic({ apiKey: config.getOrThrow('ANTHROPIC_API_KEY') });
   }
 
-  // usedTitles: 이 채널에 이미 올린/만든 제목 — 같은 주제 반복 방지 (유사도 검사 + 프롬프트)
-  async generate(usedTitles: string[]): Promise<WorldStory> {
+  // usedTitles: 이 채널에서 이미 다룬 제목 / usedClipUrls: 이미 쓴 영상 (같은 영상 재사용 방지)
+  async generate(usedTitles: string[], usedClipUrls: Set<string> = new Set()): Promise<WorldStory> {
     let lastErr: unknown;
     const banned: string[] = [];
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const avoid = [...usedTitles, ...banned];
-      const msg = await this.client.messages.create({
-        model: 'claude-opus-4-8',
-        max_tokens: 2000,
-        messages: [{ role: 'user', content: `${WORLD_PROMPT}${avoid.length ? `\n\n⛔ 이미 다룬 주제 (같은 대상·현상이면 절대 고르지 말 것):\n${avoid.slice(0, 80).map((t) => `- ${t}`).join('\n')}` : ''}` }],
-      });
-      const text = msg.content[0]?.type === 'text' ? msg.content[0].text : '';
+    for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const story = parseWorldStory(text);
+        const avoid = [...usedTitles, ...banned];
+        const keywords = await this.keywords(avoid);
+        const candidates = await this.collect(keywords, usedClipUrls, 10);
+        if (candidates.length < 2) throw new Error(`커먼즈 후보 부족 (${candidates.length}개)`);
+        const story = await this.pick(candidates, avoid);
         const dup = avoid.find((t) => titleSimilarity(t, story.title) >= TITLE_SIM_THRESHOLD);
         if (dup) { banned.push(story.title); throw new Error(`중복 주제: "${story.title}" ≈ "${dup}"`); }
+        this.logger.log(`[world] 선택: "${story.clip.title}" (${story.clip.duration}s, ${story.clip.license}) → "${story.title}"`);
         return story;
       } catch (e) {
         lastErr = e;
-        this.logger.warn(`[world] 대본 생성 재시도 ${attempt + 1}/3: ${e instanceof Error ? e.message : e}`);
+        this.logger.warn(`[world] 소재 선택 재시도 ${attempt + 1}/2: ${e instanceof Error ? e.message : e}`);
       }
     }
     throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+  }
+
+  private async keywords(avoid: string[]): Promise<string[]> {
+    const msg = await this.client.messages.create({ model: MODEL, max_tokens: 600, messages: [{ role: 'user', content: KEYWORD_PROMPT(avoid) }] });
+    const kws = parseKeywords(msg.content[0]?.type === 'text' ? msg.content[0].text : '', 14);
+    // 매번 다른 순서로 (같은 검색어가 늘 먼저 채택되는 편향 방지)
+    return kws.sort(() => Math.random() - 0.5);
+  }
+
+  // 검색어별로 커먼즈 검색 → 재사용 가능한 클립을 검색어당 최대 2개, 총 max개까지
+  private async collect(keywords: string[], usedUrls: Set<string>, max: number): Promise<CommonsClip[]> {
+    const out: CommonsClip[] = [];
+    for (const kw of keywords) {
+      if (out.length >= max) break;
+      try {
+        const clips = parseCommonsSearch(await this.getJson(commonsSearchUrl(kw)))
+          .filter((c) => !usedUrls.has(c.url) && c.thumbUrl && !out.some((o) => o.url === c.url));
+        out.push(...clips.slice(0, 2));
+      } catch (e) {
+        this.logger.warn(`[world] 커먼즈 검색 실패 "${kw}": ${e instanceof Error ? e.message : e}`);
+      }
+      await new Promise((r) => setTimeout(r, 800)); // 커먼즈 API 예의 (429 방지)
+    }
+    return out.slice(0, max);
+  }
+
+  // 후보 포스터 이미지 + 메타데이터를 Claude에 보여주고 하나 선택 + 대본
+  private async pick(candidates: CommonsClip[], avoid: string[]): Promise<WorldStory> {
+    const content: Anthropic.MessageParam['content'] = [];
+    const shown: CommonsClip[] = [];
+    for (const c of candidates) {
+      const img = await this.getImage(c.thumbUrl).catch(() => null);
+      if (!img) continue;
+      content.push({ type: 'text', text: `[${shown.length}] ${c.title} — ${c.duration}초 — ${c.description || '(설명 없음)'}` });
+      content.push({ type: 'image', source: { type: 'base64', media_type: img.mime, data: img.b64 } });
+      shown.push(c);
+    }
+    if (shown.length < 2) throw new Error('후보 이미지 로드 실패');
+    content.push({ type: 'text', text: PICK_PROMPT(shown.length, avoid) });
+    const msg = await this.client.messages.create({ model: MODEL, max_tokens: 1500, messages: [{ role: 'user', content }] });
+    return parseWorldPick(msg.content[0]?.type === 'text' ? msg.content[0].text : '', shown);
+  }
+
+  private async getJson(url: string): Promise<unknown> {
+    for (let i = 0; i < 2; i++) {
+      const res = await fetch(url, { headers: { 'User-Agent': UA } });
+      if (res.status === 429) { await new Promise((r) => setTimeout(r, 5000)); continue; }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    }
+    throw new Error('HTTP 429 (커먼즈 요청 제한)');
+  }
+
+  private async getImage(url: string): Promise<{ b64: string; mime: 'image/jpeg' | 'image/png' }> {
+    const res = await fetch(url, { headers: { 'User-Agent': UA } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const mime = (res.headers.get('content-type') ?? '').includes('png') ? 'image/png' : 'image/jpeg';
+    return { b64: Buffer.from(await res.arrayBuffer()).toString('base64'), mime };
   }
 }

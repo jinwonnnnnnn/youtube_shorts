@@ -3,27 +3,34 @@ import { ConfigService } from '@nestjs/config';
 import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
 import sharp from 'sharp';
-import { FootageService } from '../footage/footage.service';
 import { VideoService } from '../video/video.service';
-import { overlaySvg, planSceneDurations, type WorldStory } from './world-plan';
+import { overlaySvg, type WorldStory } from './world-plan';
 
-// 2번 채널 영상 조립 — 장면별 Pexels 실사 클립(움직이는 영상)을 이어 붙이고 제목·자막 오버레이 + 내레이션·배경음악
-// (1번 채널의 "footage에서 정지 프레임 추출" 방식과 달리 실제 움직임을 유지 — 해외 영상 채널의 핵심)
-// ⚠️ Fly 머신 512MB — 12/01 첫 실행에서 1080×1920 합성 중 ffmpeg OOM kill → 720×1280 + 스레드·lookahead 제한
+// 2번 채널 영상 조립 — 커먼즈 실제 영상 1개를 가운데(가로 영상은 확대·좌우 크롭), 같은 영상을 흐리게 배경으로,
+// 위 제목·아래 자막 + 내레이션·배경음악. 영상이 대본보다 짧으면 반복.
+// ⚠️ Fly 머신 512MB — 12/01 1080×1920 합성 OOM → 720×1280, ffmpeg 스레드 1 (로컬 측정 최종 합성 ~200MB)
 const OUT_W = 720, OUT_H = 1280;
-// 로컬 측정: 4K 원본 디코딩 530MB → 입력 -threads 1로 200MB, 최종 합성 196MB
+const FG_H = 560; // 가로 영상 표시 높이 (제목·자막 사이)
 const X264 = ['-c:v', 'libx264', '-preset', 'veryfast', '-threads', '1', '-x264-params', 'rc-lookahead=10:ref=2', '-pix_fmt', 'yuv420p'];
+const UA = 'AroundWorldShortsBot/1.0 (+https://youtube-shorts-jw.fly.dev)';
+
+// 커먼즈 원본이 4K일 수 있어 720p 트랜스코드본 우선 (메모리·다운로드 절약), 없으면 원본
+export function commonsVariants(url: string): string[] {
+  const m = url.match(/^(https:\/\/upload\.wikimedia\.org\/wikipedia\/commons)\/(.+\/)([^/]+)$/);
+  if (!m) return [url];
+  const [, base, dir, name] = m;
+  return [`${base}/transcoded/${dir}${name}/${name}.720p.vp9.webm`, `${base}/transcoded/${dir}${name}/${name}.720p.webm`, url];
+}
+
 @Injectable()
 export class WorldVideoService {
   private readonly logger = new Logger(WorldVideoService.name);
   private readonly outputDir: string;
 
-  constructor(
-    config: ConfigService,
-    private readonly footage: FootageService,
-    private readonly video: VideoService,
-  ) {
+  constructor(config: ConfigService, private readonly video: VideoService) {
     this.outputDir = config.get('VIDEO_OUTPUT_DIR', './generated/videos');
     fs.mkdirSync(this.outputDir, { recursive: true });
   }
@@ -32,52 +39,22 @@ export class WorldVideoService {
     const { story, audioPath, vttPath, uploadId, musicPath } = opts;
     const dir = this.outputDir;
     const out = path.join(dir, `${uploadId}.mp4`);
-    const temps: string[] = [vttPath];
+    const clipPath = path.join(dir, `${uploadId}_w_clip`);
+    const temps: string[] = [vttPath, clipPath];
     const duration = await this.video.getAudioDuration(audioPath);
+    const { clip } = story;
 
     try {
-      // 1. 장면별 클립 다운로드 + 720×1280·30fps로 정규화 (길이 = 장면 길이, 짧으면 반복)
-      const durs = planSceneDurations(duration, story.scenes.length);
-      const used = new Set<string>();
-      const segs: string[] = [];
-      let prev: string | null = null;
-      for (let i = 0; i < durs.length; i++) {
-        const raw = path.join(dir, `${uploadId}_w_raw_${i}.mp4`);
-        const seg = path.join(dir, `${uploadId}_w_seg_${i}.mp4`);
-        temps.push(raw, seg);
-        let src: string | null = null;
-        for (const q of [story.scenes[i].query, story.fallbackQuery]) {
-          try {
-            const c = await this.footage.downloadClip(q, durs[i], raw, used);
-            used.add(c.id);
-            src = c.path;
-            this.logger.log(`[world] 장면 ${i + 1}/${durs.length} "${q}" ${c.duration}s`);
-            break;
-          } catch (e) {
-            this.logger.warn(`[world] 장면 ${i + 1} "${q}" 실패: ${e instanceof Error ? e.message : e}`);
-          }
-        }
-        src = src ?? prev;
-        if (!src) throw new Error(`장면 ${i + 1} 영상 없음 (검색 실패)`);
-        await this.ffmpeg([
-          '-y', '-threads', '1', '-stream_loop', '-1', '-i', src, '-t', durs[i].toFixed(2),
-          '-vf', `scale=${OUT_W}:${OUT_H}:force_original_aspect_ratio=increase,crop=${OUT_W}:${OUT_H},fps=30,setsar=1`,
-          '-an', ...X264, '-crf', '22', seg,
-        ]);
-        segs.push(seg);
-        prev = src;
+      // 1. 영상 다운로드 (720p 트랜스코드 우선)
+      let ok = false;
+      for (const u of commonsVariants(clip.url)) {
+        try { await this.download(u, clipPath); ok = true; this.logger.log(`[world] 영상 다운로드: ${u.split('/').pop()}`); break; }
+        catch (e) { this.logger.warn(`[world] 다운로드 실패 ${u.split('/').pop()}: ${e instanceof Error ? e.message : e}`); }
       }
+      if (!ok) throw new Error(`커먼즈 영상 다운로드 실패: ${clip.title}`);
 
-      // 2. 클립 이어 붙이기 (같은 인코딩 → 재인코딩 없이 copy)
-      const segList = path.join(dir, `${uploadId}_w_segs.txt`);
-      const base = path.join(dir, `${uploadId}_w_base.mp4`);
-      temps.push(segList, base);
-      fs.writeFileSync(segList, segs.map((s) => `file '${path.resolve(s).replace(/'/g, "'\\''")}'`).join('\n'));
-      await this.ffmpeg(['-y', '-f', 'concat', '-safe', '0', '-i', segList, '-c', 'copy', base]);
-
-      // 3. 자막 오버레이 PNG (투명) — 제목 고정 + 문장 단위 자막
-      const script = story.script;
-      const chunks = this.video.buildChunksFromScript(script, fs.readFileSync(vttPath, 'utf8'), duration);
+      // 2. 자막 오버레이 PNG (투명) — 제목 고정 + 문장 단위 자막
+      const chunks = this.video.buildChunksFromScript(story.script, fs.readFileSync(vttPath, 'utf8'), duration);
       const frames: { framePath: string; start: number; end: number }[] = [];
       const render = async (caption: string, progress: number, file: string) => {
         await sharp(Buffer.from(overlaySvg({ title: story.title, caption, progress }))).resize(OUT_W, OUT_H).png().toFile(file);
@@ -97,23 +74,39 @@ export class WorldVideoService {
       temps.push(ovList);
       await this.video.buildConcatList(frames, ovList, duration);
 
-      // 4. 합성: 실사 영상 + 오버레이 + 내레이션(+배경음악)
-      const args = ['-y', '-threads', '1', '-i', base, '-f', 'concat', '-safe', '0', '-i', ovList, '-i', audioPath];
+      // 3. 합성 — 영상이 대본보다 길면 앞 2초는 건너뜀(타이틀 카드·흔들림 회피), 짧으면 반복
+      const start = clip.duration > duration + 4 ? 2 : 0;
+      const landscape = clip.width >= clip.height;
+      const fg = landscape
+        ? `scale=-2:${FG_H},crop='min(iw,${OUT_W})':${FG_H}`
+        : `scale=${OUT_W}:${OUT_H}:force_original_aspect_ratio=decrease`;
+      const vf =
+        `[0:v]fps=30,setsar=1,split=2[s1][s2];` +
+        `[s1]scale=90:160:force_original_aspect_ratio=increase,crop=90:160,boxblur=4:1,scale=${OUT_W}:${OUT_H},eq=brightness=-0.12[bg];` +
+        `[s2]${fg}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[base];` +
+        `[1:v]format=rgba[ov];[base][ov]overlay=0:0:eof_action=repeat,format=yuv420p[v]`;
+      const args = ['-y', '-threads', '1', '-ss', String(start), '-stream_loop', '-1', '-i', clipPath,
+        '-f', 'concat', '-safe', '0', '-i', ovList, '-i', audioPath];
       const hasMusic = !!musicPath && fs.existsSync(musicPath);
       if (hasMusic) args.push('-stream_loop', '-1', '-i', musicPath!);
-      const vf = '[1:v]format=rgba[ov];[0:v][ov]overlay=0:0:eof_action=repeat,format=yuv420p[v]';
       const af = hasMusic
         ? ';[2:a]volume=1.0[voice];[3:a]volume=0.10[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2[a]'
         : '';
       args.push('-filter_complex', vf + af, '-map', '[v]', '-map', hasMusic ? '[a]' : '2:a',
-        '-t', duration.toFixed(2), ...X264, '-crf', '21',
-        '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', out);
+        '-t', duration.toFixed(2), ...X264, '-crf', '21', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', out);
       await this.ffmpeg(args);
-      this.logger.log(`[world] 영상 조립 완료: ${out} (${duration.toFixed(1)}s, 장면 ${segs.length}개)`);
+      this.logger.log(`[world] 영상 조립 완료: ${out} (${duration.toFixed(1)}s, 원본 ${clip.duration}s${clip.duration < duration ? ' 반복' : ''})`);
       return out;
     } finally {
       this.video.cleanup(temps);
     }
+  }
+
+  private async download(url: string, dest: string): Promise<void> {
+    const res = await fetch(url, { headers: { 'User-Agent': UA } });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    await pipeline(Readable.fromWeb(res.body as any), fs.createWriteStream(dest));
+    if (fs.statSync(dest).size < 10_000) throw new Error('파일 너무 작음');
   }
 
   private ffmpeg(args: string[]): Promise<void> {
@@ -121,7 +114,8 @@ export class WorldVideoService {
       const proc = spawn('ffmpeg', ['-loglevel', 'error', ...args]);
       const err: string[] = [];
       proc.stderr.on('data', (d: Buffer) => err.push(d.toString()));
-      proc.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`FFmpeg 오류 (${code}): ${err.join('').slice(-300)}`))));
+      proc.on('close', (code, signal) =>
+        code === 0 ? resolve() : reject(new Error(`FFmpeg 오류 (${code ?? signal}${signal === 'SIGKILL' ? ' — 메모리 부족 가능' : ''}): ${err.join('').slice(-300)}`)));
       proc.on('error', reject);
     });
   }

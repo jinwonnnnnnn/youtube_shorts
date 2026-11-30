@@ -1,0 +1,30 @@
+// 실행: pnpm test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { creditLine, isReusableLicense, isUsableClip, parseCommonsSearch } from './commons.ts';
+
+test('라이선스: CC0·퍼블릭도메인·CC BY만 허용, SA·ND·NC 제외', () => {
+  for (const ok of ['CC0', 'CC BY 4.0', 'CC BY 2.0', 'Public domain', 'PD-USGov']) assert.ok(isReusableLicense(ok), ok);
+  for (const no of ['CC BY-SA 4.0', 'CC BY-SA 2.0', 'CC BY-ND 4.0', 'CC BY-NC 2.0', 'GFDL', '']) assert.ok(!isReusableLicense(no), no);
+});
+
+test('클립: 15~240초, 가로 640+, 강의·인터뷰 제외', () => {
+  assert.ok(isUsableClip({ title: "Maillardet's automaton at the Franklin Institute.webm", duration: 42, width: 1280 }));
+  assert.ok(!isUsableClip({ title: 'Silkworms.webm', duration: 6, width: 1280 }));
+  assert.ok(!isUsableClip({ title: 'Laurel Thatcher Ulrich Q&A.webm', duration: 133, width: 1280 }));
+  assert.ok(!isUsableClip({ title: 'x.ogv', duration: 30, width: 568 }));
+});
+
+test('API 응답 파싱: HTML 제거 + 필터 적용', () => {
+  const json = { query: { pages: {
+    '1': { title: 'File:Castle geyser.webm', imageinfo: [{ url: 'https://u/a.webm', descriptionurl: 'https://c/File:a', thumburl: 'https://u/t.jpg', duration: 61.2, width: 1280, height: 720,
+      extmetadata: { LicenseShortName: { value: 'CC BY 3.0' }, Artist: { value: '<a href="x">Jane</a>' }, ImageDescription: { value: '<p>Castle Geyser erupting</p>' } } }] },
+    '2': { title: 'File:SA.webm', imageinfo: [{ url: 'https://u/b.webm', duration: 60, width: 1280, extmetadata: { LicenseShortName: { value: 'CC BY-SA 4.0' } } }] },
+  } } };
+  const r = parseCommonsSearch(json);
+  assert.equal(r.length, 1);
+  assert.equal(r[0].artist, 'Jane');
+  assert.equal(r[0].description, 'Castle Geyser erupting');
+  assert.equal(r[0].duration, 61);
+  assert.ok(creditLine(r[0]).includes('CC BY 3.0') && creditLine(r[0]).includes('https://c/File:a'));
+});

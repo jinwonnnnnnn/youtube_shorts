@@ -54,6 +54,12 @@ export class UploadsService {
     });
   }
 
+  // YouTube에서 지운 영상의 DB 행을 DELETED로 (중복 소재 방지 기록은 유지) — 단건 삭제 API용
+  async markDeletedByYoutubeId(youtubeId: string): Promise<number> {
+    const r = await this.prisma.upload.updateMany({ where: { youtubeId }, data: { status: 'DELETED' } });
+    return r.count;
+  }
+
   async findOne(id: string): Promise<Upload | null> {
     return this.prisma.upload.findUnique({ where: { id } });
   }

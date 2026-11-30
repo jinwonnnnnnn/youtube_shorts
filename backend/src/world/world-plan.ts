@@ -1,47 +1,43 @@
 // 2번 채널(해외 지식) 영상 계획 — 순수 함수 (world-plan.spec.ts로 테스트)
 
-export interface WorldScene {
-  query: string;   // Pexels 검색어 (영어, 구체적 장면)
-}
+import type { CommonsClip } from './commons';
 
+// 영상 먼저 고르고 그 영상을 설명하는 대본 (12/01 — Pexels 스톡 → 커먼즈 실제 장면)
 export interface WorldStory {
   title: string;
   script: string;
   description: string;
   tags: string[];
-  scenes: WorldScene[];
-  fallbackQuery: string; // 장면 검색 실패 시 공통 검색어
+  clip: CommonsClip;
 }
 
-// 오디오 길이를 장면 수로 나눔 — 마지막 장면이 나머지를 흡수, 장면당 최소 minSec (부족하면 장면 수를 줄임)
-export function planSceneDurations(totalSec: number, sceneCount: number, minSec = 3): number[] {
-  if (totalSec <= 0 || sceneCount <= 0) return [];
-  const n = Math.max(1, Math.min(sceneCount, Math.floor(totalSec / minSec)));
-  const base = Math.floor((totalSec / n) * 100) / 100;
-  const out = Array.from({ length: n }, () => base);
-  out[n - 1] = Math.round((totalSec - base * (n - 1)) * 100) / 100;
-  return out;
-}
-
-// Claude 응답 JSON → WorldStory 검증 (필수 필드 누락·장면 부족이면 에러)
-export function parseWorldStory(text: string): WorldStory {
-  const m = text.match(/\{[\s\S]*\}/);
+const jsonOf = (text: string, open: '{' | '[') => {
+  const m = text.match(open === '{' ? /\{[\s\S]*\}/ : /\[[\s\S]*\]/);
   if (!m) throw new Error('응답에 JSON 없음');
-  const j = JSON.parse(m[0].replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, ''));
-  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-  const scenes = (Array.isArray(j.scenes) ? j.scenes : [])
-    .map((s: unknown) => ({ query: str(typeof s === 'string' ? s : (s as { query?: unknown })?.query) }))
-    .filter((s: WorldScene) => s.query);
+  return JSON.parse(m[0].replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, ''));
+};
+const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+
+// 1단계 응답: 커먼즈 검색어 목록 (영어, 중복 제거, 최대 max개)
+export function parseKeywords(text: string, max = 12): string[] {
+  const arr = jsonOf(text, '[');
+  if (!Array.isArray(arr)) throw new Error('검색어 배열 아님');
+  return [...new Set(arr.map(str).filter((s) => s && /^[\x20-\x7E]+$/.test(s)))].slice(0, max);
+}
+
+// 2단계 응답: 후보 번호 선택 + 그 영상에 대한 대본 (-1이면 전부 부적합)
+export function parseWorldPick(text: string, candidates: CommonsClip[]): WorldStory {
+  const j = jsonOf(text, '{');
+  const idx = Number(j.pick);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= candidates.length) throw new Error(`적합한 영상 없음 (pick=${j.pick})`);
   const story: WorldStory = {
     title: str(j.title).slice(0, 60),
     script: str(j.script),
     description: str(j.description),
     tags: (Array.isArray(j.tags) ? j.tags : []).map(str).filter(Boolean).slice(0, 15),
-    scenes,
-    fallbackQuery: str(j.fallbackQuery) || scenes[0]?.query || '',
+    clip: candidates[idx],
   };
   if (!story.title || story.script.length < 80) throw new Error(`제목/대본 누락 (대본 ${story.script.length}자)`);
-  if (story.scenes.length < 3) throw new Error(`장면 ${story.scenes.length}개 — 최소 3개`);
   return story;
 }
 

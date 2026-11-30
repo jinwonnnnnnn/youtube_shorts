@@ -1,27 +1,27 @@
 // 실행: pnpm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { overlaySvg, parseWorldStory, planSceneDurations } from './world-plan.ts';
+import { overlaySvg, parseKeywords, parseWorldPick } from './world-plan.ts';
+import type { CommonsClip } from './commons.ts';
 
-test('장면 길이: 합이 전체 길이와 같고 장면당 최소 3초', () => {
-  const d = planSceneDurations(27.5, 5);
-  assert.equal(d.length, 5);
-  assert.ok(Math.abs(d.reduce((a, b) => a + b, 0) - 27.5) < 0.01);
-  assert.ok(d.every((x) => x >= 3));
-  assert.equal(planSceneDurations(7, 5).length, 2); // 7초면 3초 장면 2개까지
-  assert.deepEqual(planSceneDurations(0, 5), []);
+const clip = (title: string): CommonsClip => ({ title, pageUrl: 'p', url: 'u', thumbUrl: 't', description: '', artist: 'a', license: 'CC0', duration: 40, width: 1280, height: 720 });
+
+test('검색어 파싱: 앞뒤 잡문 무시, 중복·비영문 제거', () => {
+  assert.deepEqual(parseKeywords('후보입니다\n["geyser eruption", "geyser eruption", "누에", "glass blowing"]'), ['geyser eruption', 'glass blowing']);
 });
 
-test('Claude 응답 파싱: 앞뒤 잡문 무시, 장면 문자열/객체 둘 다 허용', () => {
-  const s = parseWorldStory(`좋아요!\n{"title":"누에 실이 철보다 강한 이유","script":"${'가'.repeat(120)}","description":"d","tags":["누에","실크"],"scenes":[{"query":"silkworm"},"silk thread","weaving loom"],"fallbackQuery":"silk"}`);
-  assert.equal(s.title, '누에 실이 철보다 강한 이유');
-  assert.deepEqual(s.scenes.map((x) => x.query), ['silkworm', 'silk thread', 'weaving loom']);
-  assert.equal(s.fallbackQuery, 'silk');
+test('선택 파싱: 번호로 후보 영상을 연결', () => {
+  const cands = [clip('a.webm'), clip('Castle geyser.webm')];
+  const s = parseWorldPick(`{"pick":1,"title":"땅에서 물기둥이 솟는 이유","script":"${'가'.repeat(120)}","description":"d","tags":["간헐천"]}`, cands);
+  assert.equal(s.clip.title, 'Castle geyser.webm');
+  assert.equal(s.title, '땅에서 물기둥이 솟는 이유');
 });
 
-test('장면 부족·대본 부족이면 에러', () => {
-  assert.throws(() => parseWorldStory('{"title":"t","script":"짧음","scenes":["a","b","c"]}'));
-  assert.throws(() => parseWorldStory(`{"title":"t","script":"${'가'.repeat(120)}","scenes":["a"]}`));
+test('부적합(-1)·범위 밖·대본 부족이면 에러', () => {
+  const cands = [clip('a.webm')];
+  assert.throws(() => parseWorldPick('{"pick":-1}', cands));
+  assert.throws(() => parseWorldPick(`{"pick":3,"title":"t","script":"${'가'.repeat(120)}"}`, cands));
+  assert.throws(() => parseWorldPick('{"pick":0,"title":"t","script":"짧음"}', cands));
 });
 
 test('오버레이 SVG: 특수문자 이스케이프 + 제목 2줄 제한', () => {
