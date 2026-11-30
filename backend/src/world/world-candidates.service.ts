@@ -45,9 +45,10 @@ export class WorldCandidatesService {
     const uploaded = await this.prisma.upload.findMany({ where: { channel: 'world' }, select: { title: true } });
     const avoid = [...uploaded.map((u) => u.title), ...existing.map((c) => c.draftTitle ?? '')].filter(Boolean);
     const seen = new Set(existing.map((c) => c.videoUrl));
-    const keywords = (await this.content.keywords(existing.map((c) => c.title).slice(0, 40))).slice(0, 6); // 검색 1회 = API 100 유닛
+    // 주제 3개 무작위 × 검색어 → 주제를 번갈아 6개만 검색 (검색 1회 = API 100 유닛)
+    const keywords = (await this.content.topicKeywords(existing.map((c) => c.title).slice(0, 40))).slice(0, 6);
     const created: string[] = [];
-    for (const kw of keywords) {
+    for (const { topic, q: kw } of keywords) {
       if (created.length >= limit) break;
       const found = (await this.youtube.searchForeignShorts(kw)).filter((v) => v.views >= MIN_VIEWS);
       let perKw = 0;
@@ -65,7 +66,7 @@ export class WorldCandidatesService {
         const c = await this.prisma.worldCandidate.create({
           data: {
             videoUrl, title: v.title, channelTitle: v.channelTitle, channelUrl: `https://www.youtube.com/channel/${v.channelId}`,
-            thumbnailUrl: v.thumb, views: v.views, keyword: kw, sourceDescription: v.description,
+            thumbnailUrl: v.thumb, views: v.views, keyword: `${topic}: ${kw}`, sourceDescription: v.description,
             draftTitle: draft?.title, draftScript: draft?.script, draftDescription: draft?.description, draftTags: draft?.tags ?? [],
           },
         });
@@ -73,7 +74,7 @@ export class WorldCandidatesService {
         perKw++;
       }
     }
-    this.logger.log(`[world] 후보 ${created.length}개 추가 (검색어: ${keywords.join(', ')})`);
+    this.logger.log(`[world] 후보 ${created.length}개 추가 (검색어: ${keywords.map((k) => `${k.topic}/${k.q}`).join(', ')})`);
     if (created.length) await this.notifyDiscord(created);
     return { added: created.length };
   }

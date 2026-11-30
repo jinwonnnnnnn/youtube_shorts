@@ -18,6 +18,46 @@ const jsonOf = (text: string, open: '{' | '[') => {
 };
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
+// 어라운드월드 주제 풀 (12/01 사용자 요청: "신기한 장면"보다 포괄적으로, 요일 고정 대신 무작위)
+// 레퍼런스(임팩트파일) 재생목록의 실제 축: 제조 과정·발명·자연·해외 문화 + 확장
+export const WORLD_TOPICS: { name: string; hint: string }[] = [
+  { name: '제조·공정', hint: '물건이 만들어지는 과정, 공장 라인, 전통 공예·장인 기술 (예: silk reeling, glassblowing, how pencils are made)' },
+  { name: '발명·기계', hint: '기발한 도구·제품, 오래된 자동 기계, 공학 원리 (예: mechanical automaton, hydraulic press, leak repair clamp)' },
+  { name: '자연·동물', hint: '동물 행동, 자연·날씨·지질 현상 (예: bait ball fish, starling murmuration, volcanic lightning)' },
+  { name: '과학·우주', hint: '눈으로 보이는 과학 원리·실험, 우주 (예: non newtonian fluid, ferrofluid, rocket launch)' },
+  { name: '해외 문화·생활', hint: '나라별 관습·축제·생활 방식·직업 (예: thatched roof england, japanese festival, ukrainian grass mat)' },
+  { name: '음식', hint: '해외 음식이 만들어지는 과정·독특한 식문화 (예: hand pulled noodles, cheese wheel making, street food)' },
+  { name: '건축·도시·교통', hint: '독특한 건물·구조물·인프라·탈것 (예: dry stone wall, floating village, cable car)' },
+];
+
+// 이번 실행에 쓸 주제 n개 — 매번 무작위 (rand 주입 가능: 테스트용)
+export function pickTopics(n: number, rand: () => number = Math.random): { name: string; hint: string }[] {
+  const pool = [...WORLD_TOPICS];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, Math.min(n, pool.length));
+}
+
+// 1단계 응답(주제별): {"주제": ["kw", ...]} → [{topic, q}] (주제 번갈아가며 섞음)
+export function parseTopicKeywords(text: string, max = 12): { topic: string; q: string }[] {
+  const j = jsonOf(text, '{');
+  const lists = Object.entries(j as Record<string, unknown>).map(([topic, arr]) => ({
+    topic,
+    qs: (Array.isArray(arr) ? arr : []).map(str).filter((q) => q && /^[\x20-\x7E]+$/.test(q)),
+  }));
+  const out: { topic: string; q: string }[] = [];
+  const seen = new Set<string>();
+  for (let round = 0; out.length < max && lists.some((l) => l.qs.length > round); round++) {
+    for (const l of lists) {
+      const q = l.qs[round];
+      if (q && !seen.has(q.toLowerCase()) && out.length < max) { seen.add(q.toLowerCase()); out.push({ topic: l.topic, q }); }
+    }
+  }
+  return out;
+}
+
 // 1단계 응답: 커먼즈 검색어 목록 (영어, 중복 제거, 최대 max개)
 export function parseKeywords(text: string, max = 12): string[] {
   const arr = jsonOf(text, '[');

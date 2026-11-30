@@ -1,7 +1,7 @@
 // 실행: pnpm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { overlaySvg, parseKeywords, parseWorldPick } from './world-plan.ts';
+import { overlaySvg, parseKeywords, parseTopicKeywords, parseWorldPick, pickTopics, WORLD_TOPICS } from './world-plan.ts';
 import type { CommonsClip } from './commons.ts';
 
 const clip = (title: string): CommonsClip => ({ title, pageUrl: 'p', url: 'u', thumbUrl: 't', description: '', artist: 'a', license: 'CC0', duration: 40, width: 1280, height: 720 });
@@ -29,4 +29,18 @@ test('오버레이 SVG: 특수문자 이스케이프 + 제목 2줄 제한', () =
   assert.ok(svg.includes('&lt;진짜&gt;'));
   assert.ok(!svg.includes('<진짜>'));
   assert.ok((svg.match(/font-size="78"/g) ?? []).length <= 2);
+});
+
+test('주제: 무작위로 n개, 중복 없음', () => {
+  const a = pickTopics(3, () => 0.1).map((t) => t.name);
+  const b = pickTopics(3, () => 0.9).map((t) => t.name);
+  assert.equal(new Set(a).size, 3);
+  assert.notDeepEqual(a, b);
+  assert.equal(pickTopics(99).length, WORLD_TOPICS.length);
+});
+
+test('주제별 검색어: 주제를 번갈아 섞고 중복·비영문 제거', () => {
+  const r = parseTopicKeywords('{"음식":["hand pulled noodles","cheese making"],"자연·동물":["bait ball","Hand Pulled Noodles","개미"]}', 10);
+  assert.deepEqual(r.map((x) => x.q), ['hand pulled noodles', 'bait ball', 'cheese making']);
+  assert.equal(r[1].topic, '자연·동물');
 });

@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
-import { parseKeywords, parseWorldPick, type WorldStory } from './world-plan';
+import { parseTopicKeywords, parseWorldPick, pickTopics, type WorldStory } from './world-plan';
 import { commonsSearchUrl, parseCommonsSearch, type CommonsClip } from './commons';
 import { titleSimilarity, TITLE_SIM_THRESHOLD } from '../candidates/dedupe';
 
@@ -10,22 +10,22 @@ import { titleSimilarity, TITLE_SIM_THRESHOLD } from '../candidates/dedupe';
 const UA = 'AroundWorldShortsBot/1.0 (+https://youtube-shorts-jw.fly.dev)';
 const MODEL = 'claude-opus-4-8';
 
-const KEYWORD_PROMPT = (avoid: string[]) => `유튜브 쇼츠 채널 "어라운드월드"용 영상을 Wikimedia Commons에서 찾으려 해.
-화면만 봐도 "이게 뭐지?" 싶은 **해외의 실제 장면**을 찾을 영어 검색어 14개를 만들어줘.
+const KEYWORD_PROMPT = (topics: { name: string; hint: string }[], avoid: string[]) => `유튜브 쇼츠 채널 "어라운드월드"(해외의 흥미로운 실제 영상 + 한국어 설명) 소재를 찾을 영어 검색어를 만들어줘.
 
-좋은 예 (이런 결): silkworm spinning silk, mechanical automaton, thatching roof, geyser eruption, lava flow, glassblowing,
-blacksmith forging, salt flats, hydraulic press, bioluminescence, octopus, weaving loom, traditional boat building, dust devil
-- 1~3단어, 구체적인 사물·현상·기술·동물·공예 (추상어·사람 이름·국가명만 단독 금지)
-- 실제로 촬영된 영상이 있을 법한 것
+이번 주제 (각 주제마다 검색어 4개):
+${topics.map((t) => `- ${t.name}: ${t.hint}`).join('\n')}
+
+- 보는 순간 "어떻게 만들지?", "왜 저럴까?", "저 나라는 저렇게 해?" 하고 궁금해지는 **해외의 실제 장면**이 나올 만한 것
+- 1~4단어 영어, 실제로 촬영된 영상이 많을 법한 구체적인 대상·과정·현상·장소 (추상어·사람 이름만 단독 금지)
 ${avoid.length ? `- 이미 다룬 주제와 겹치지 말 것: ${avoid.slice(0, 60).join(' / ')}` : ''}
 
-JSON 배열만 출력: ["...", "..."]`;
+JSON만 출력 (키 = 주제명): {"주제명": ["...", "..."]}`;
 
 const PICK_PROMPT = (n: number, avoid: string[]) => `위 ${n}개는 Wikimedia Commons의 실제 영상 후보야 (각 이미지 = 그 영상의 한 장면, 번호·제목·설명·길이 포함).
-유튜브 쇼츠 채널 "어라운드월드"(해외의 신기한 실제 장면을 한국어로 짧게 설명) 영상 1개를 만들 후보를 골라줘.
+유튜브 쇼츠 채널 "어라운드월드"(해외의 흥미로운 실제 영상을 한국어로 짧게 설명) 영상 1개를 만들 후보를 골라줘.
 
 [고르는 기준]
-- 화면을 보는 순간 "이게 뭐지?" 하는 신기하고 구체적인 장면 (움직임이 있는 실제 촬영)
+- 화면을 보는 순간 궁금해지는 구체적인 장면 — 만드는 과정·기계·자연·문화·음식·건축 등 (움직임이 있는 실제 촬영)
 - 탈락: 사람이 말만 하는 장면, 슬라이드·도표·현미경 실험, 화질이 나쁘거나 무엇인지 알 수 없는 장면
 - 전부 별로면 pick -1
 ${avoid.length ? `- 이미 다룬 주제와 같은 대상이면 탈락: ${avoid.slice(0, 60).join(' / ')}` : ''}
@@ -70,11 +70,17 @@ export class WorldContentService {
     throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
   }
 
+  // 주제 3개를 무작위로 골라 주제별 검색어 → 주제를 번갈아 섞은 목록 (12/01: 요일 고정 대신 무작위)
+  async topicKeywords(avoid: string[]): Promise<{ topic: string; q: string }[]> {
+    const topics = pickTopics(3);
+    const msg = await this.client.messages.create({ model: MODEL, max_tokens: 800, messages: [{ role: 'user', content: KEYWORD_PROMPT(topics, avoid) }] });
+    const kws = parseTopicKeywords(msg.content[0]?.type === 'text' ? msg.content[0].text : '', 12);
+    this.logger.log(`[world] 주제: ${topics.map((t) => t.name).join(', ')} → 검색어 ${kws.length}개`);
+    return kws;
+  }
+
   async keywords(avoid: string[]): Promise<string[]> {
-    const msg = await this.client.messages.create({ model: MODEL, max_tokens: 600, messages: [{ role: 'user', content: KEYWORD_PROMPT(avoid) }] });
-    const kws = parseKeywords(msg.content[0]?.type === 'text' ? msg.content[0].text : '', 14);
-    // 매번 다른 순서로 (같은 검색어가 늘 먼저 채택되는 편향 방지)
-    return kws.sort(() => Math.random() - 0.5);
+    return (await this.topicKeywords(avoid)).map((k) => k.q);
   }
 
   // 검색어별로 커먼즈 검색 → 재사용 가능한 클립을 검색어당 최대 2개, 총 max개까지
