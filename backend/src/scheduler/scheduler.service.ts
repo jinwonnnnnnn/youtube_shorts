@@ -80,27 +80,31 @@ export class SchedulerService {
   @Cron('0 8 * * *', { timeZone: 'UTC' })  // 매일 17:00 KST — Funny Stories
   async uploadFunnyStories() { await this.runPipeline('Funny Stories'); }
 
-  // ─── 주간 저조 영상 자동 정리 — 매주 월 06:00 KST (= 일 21:00 UTC) ───
-  // 업로드 후 14일 지났는데도 조회수 300 미만이면 삭제 (최근 영상은 성장 여지 보호)
-  @Cron('0 21 * * 0', { timeZone: 'UTC' })
+  // ─── 저조 영상 자동 정리 — 매일 06:00 KST (= 21:00 UTC) ───
+  // 업로드 후 N일 지났는데 조회수 300 미만이면 삭제. 12/01 사용자 요청: 땃쥐노땃쥐는 7일 (이전 14일·주 1회)
+  // 영상은 보통 첫 1~3일에 터지거나 말거나 → 7일이면 판단 충분. 2번 채널은 초기라 14일 유지
+  @Cron('0 21 * * *', { timeZone: 'UTC' })
   async weeklyCleanup() {
+    const MIN_AGE: Record<ChannelId, number> = { main: 7, world: 14 };
     // 채널별로 정리 (2번 채널은 토큰이 있을 때만)
     for (const ch of CHANNEL_IDS.filter((c) => this.youtube.hasChannel(c))) {
-      this.logger.log(`=== 주간 저조 영상 자동 정리 [${ch}] (14일+ & 300뷰 미만) ===`);
+      this.logger.log(`=== 저조 영상 자동 정리 [${ch}] (${MIN_AGE[ch]}일+ & 300뷰 미만) ===`);
       let r: Awaited<ReturnType<typeof this.cleanupLowPerformingVideos>> | null = null;
       let err = '';
       try {
-        r = await this.cleanupLowPerformingVideos(300, 0, 14, false, ch);
+        r = await this.cleanupLowPerformingVideos(300, 0, MIN_AGE[ch], false, ch);
       } catch (e) {
         err = e instanceof Error ? e.message : String(e);
         this.logger.warn(`주간 정리 실패 [${ch}]: ${err}`);
       }
       if (r) this.logger.log(`주간 정리 완료 [${ch}]: 삭제 ${r.deleted} / 보존 ${r.kept} / 스킵 ${r.skipped}`);
       if (!err && r?.log[0] === '게시된 영상 없음') continue;
+      // 매일 돌기 때문에 지운 것도 실패도 없으면 Discord 생략 (알림 피로 방지)
+      if (!err && r && r.deleted === 0 && !r.log.some((l) => l.startsWith('[삭제실패]'))) continue;
       // 결과를 Discord로 보고 — 정리가 조용히 실패해도 알 수 있게 (2026-11: 52개 미삭제를 뒤늦게 발견)
       const failures = r?.log.filter((l) => l.startsWith('[삭제실패]')) ?? [];
       await this.sendDiscordEmbed({
-        title: `${r && failures.length === 0 ? '🧹 주간 저조 영상 정리 완료' : '⚠️ 주간 저조 영상 정리 문제'} — ${CHANNELS[ch].name}`,
+        title: `${r && failures.length === 0 ? '🧹 저조 영상 정리 완료' : '⚠️ 저조 영상 정리 문제'} — ${CHANNELS[ch].name}`,
         description: r
           ? `삭제 **${r.deleted}** / 보존 ${r.kept} / 스킵 ${r.skipped}` +
             (failures.length ? `\n\n삭제 실패 ${failures.length}건:\n${failures.slice(0, 5).join('\n').slice(0, 1500)}` : '')

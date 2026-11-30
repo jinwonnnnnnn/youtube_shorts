@@ -11,4 +11,5 @@ export const CHANNEL_EVENTS: ChannelEvent[] = [
   { date: '2026-11-17', label: '선화+Chirp 전환' },
   { date: '2026-11-20', label: '파스텔+coral 복귀' },
   { date: '2026-11-26', label: '색 선화(검정 배경) + 목소리 alloy 전환' },
+  { date: '2026-12-01', label: '7일 300뷰 미만 6개 삭제 + 매일 정리' },
 ];

@@ -183,6 +183,8 @@ export class YoutubeService {
       const items = (res.data.items ?? []).filter((i) => i.id?.videoId);
       if (!items.length) return [];
       const hangul = /[\uAC00-\uD7A3]/;
+      // 영상 사용권 판매 회사(ViralHog·Jukin 계열 등)는 DM 허락이 아니라 유료 라이선스 대상 → 제외 (12/01 사용자 요청)
+      const licensor = /viralhog|jukin|failarmy|people are awesome|pet collective|newsflare|storyful|caters|rumble|viral ?snare|licens(e|ing)@|to license|for licensing|licensing (inquiries|requests)/i;
       const [stats, chans] = await Promise.all([
         this.youtube.videos.list({ part: ['statistics', 'snippet'], id: items.map((i) => i.id!.videoId!) }),
         this.youtube.channels.list({ part: ['snippet'], id: [...new Set(items.map((i) => i.snippet?.channelId).filter(Boolean) as string[])] }),
@@ -190,6 +192,7 @@ export class YoutubeService {
       const country = new Map((chans.data.items ?? []).map((c) => [c.id!, c.snippet?.country ?? '']));
       return (stats.data.items ?? [])
         .filter((v) => !hangul.test(v.snippet?.title ?? '') && !hangul.test(v.snippet?.channelTitle ?? '') && country.get(v.snippet?.channelId ?? '') !== 'KR')
+        .filter((v) => !licensor.test(`${v.snippet?.channelTitle ?? ''} ${v.snippet?.description ?? ''}`))
         .map((v) => ({
           id: v.id!, title: v.snippet?.title ?? '', description: (v.snippet?.description ?? '').slice(0, 500),
           channelTitle: v.snippet?.channelTitle ?? '', channelId: v.snippet?.channelId ?? '',
