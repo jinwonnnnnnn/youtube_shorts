@@ -111,6 +111,25 @@ export class WorldContentService {
     return parseWorldPick(msg.content[0]?.type === 'text' ? msg.content[0].text : '', shown);
   }
 
+  // 해외 유튜브 후보 초안 — 영상은 받지 않고 공개 정보(썸네일·원제목·설명)만으로 한국어 제목·대본 초안
+  async draftFromMeta(thumb: { b64: string; mime: 'image/jpeg' | 'image/png' } | null, meta: { title: string; description: string }, avoid: string[]) {
+    const content: Anthropic.MessageParam['content'] = [];
+    if (thumb) content.push({ type: 'image', source: { type: 'base64', media_type: thumb.mime, data: thumb.b64 } });
+    content.push({ type: 'text', text: `위 이미지는 해외 유튜브 쇼츠의 썸네일이야.\n원제목: ${meta.title}\n원본 설명: ${meta.description || '(없음)'}
+
+이 영상에 한국어 더빙을 입혀 어라운드월드 채널에 올릴 거야. 썸네일·원제목·설명으로 알 수 있는 내용만 바탕으로 써줘 (영상에서 확인되지 않는 세부 묘사는 피하고 일반적인 원리·배경 위주로).
+${PICK_PROMPT(0, avoid).split('[대본 규칙]')[1].replace(/JSON만 출력:.*$/s, '')}
+JSON만 출력: {"pick": 0, "title": "...", "script": "...", "description": "2~3문장 + 해시태그 3개", "tags": ["..."]}` });
+    const msg = await this.client.messages.create({ model: MODEL, max_tokens: 1500, messages: [{ role: 'user', content }] });
+    const dummy = { title: '', pageUrl: '', url: '', thumbUrl: '', description: '', artist: '', license: '', duration: 0, width: 0, height: 0 };
+    const { title, script, description, tags } = parseWorldPick(msg.content[0]?.type === 'text' ? msg.content[0].text : '', [dummy]);
+    return { title, script, description, tags };
+  }
+
+  async fetchImage(url: string) {
+    return this.getImage(url);
+  }
+
   // 사용자가 원작자 허락을 받고 등록한 영상 — 장면 프레임을 보고 그 영상을 설명하는 대본 작성
   async scriptForFrames(frames: Buffer[], hint: { note?: string; sourceTitle?: string }, avoid: string[]): Promise<{ title: string; script: string; description: string; tags: string[] }> {
     const content: Anthropic.MessageParam['content'] = frames.map((f) => ({

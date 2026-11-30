@@ -174,7 +174,7 @@ export class YoutubeService {
   }
 
   // 어라운드월드 후보 — 해외(비한국) 쇼츠만: 영어권 검색 + 한글 제목·한국 채널 제외, 조회수순
-  async searchForeignShorts(query: string, maxResults = 15): Promise<{ id: string; title: string; channelTitle: string; channelId: string; views: number; thumb: string }[]> {
+  async searchForeignShorts(query: string, maxResults = 15): Promise<{ id: string; title: string; description: string; channelTitle: string; channelId: string; views: number; thumb: string }[]> {
     try {
       const res = await this.youtube.search.list({
         part: ['snippet'], q: query, type: ['video'], videoDuration: 'short',
@@ -191,7 +191,8 @@ export class YoutubeService {
       return (stats.data.items ?? [])
         .filter((v) => !hangul.test(v.snippet?.title ?? '') && !hangul.test(v.snippet?.channelTitle ?? '') && country.get(v.snippet?.channelId ?? '') !== 'KR')
         .map((v) => ({
-          id: v.id!, title: v.snippet?.title ?? '', channelTitle: v.snippet?.channelTitle ?? '', channelId: v.snippet?.channelId ?? '',
+          id: v.id!, title: v.snippet?.title ?? '', description: (v.snippet?.description ?? '').slice(0, 500),
+          channelTitle: v.snippet?.channelTitle ?? '', channelId: v.snippet?.channelId ?? '',
           views: parseInt(v.statistics?.viewCount ?? '0', 10),
           thumb: v.snippet?.thumbnails?.high?.url ?? v.snippet?.thumbnails?.default?.url ?? '',
         }));

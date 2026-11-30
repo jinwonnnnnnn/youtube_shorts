@@ -1,6 +1,13 @@
-import { Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, Patch, Post, Query } from '@nestjs/common';
 import { WorldService } from './world.service';
 import { WorldCandidatesService } from './world-candidates.service';
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+const page = (title: string, body: string) => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)}</title><style>body{font-family:-apple-system,'Apple SD Gothic Neo',sans-serif;background:#18181b;color:#e4e4e7;margin:0;padding:24px 16px;display:flex;justify-content:center}
+.c{max-width:440px;width:100%}h1{font-size:18px}p{color:#a1a1aa;font-size:14px;line-height:1.6}img{width:100%;border-radius:12px}
+button{width:100%;padding:14px;border:0;border-radius:10px;font-size:16px;font-weight:700;color:#fff;background:#2563eb;cursor:pointer}button.r{background:#3f3f46}a{color:#93c5fd}</style></head>
+<body><div class="c">${body}</div></body></html>`;
 
 @Controller('world')
 export class WorldController {
@@ -12,7 +19,7 @@ export class WorldController {
     return this.world.run();
   }
 
-  // 해외 유튜브 후보 — 허락받으면 체크 → 제작·업로드
+  // ─── 대시보드용 ───
   @Get('candidates')
   list() {
     return this.candidates.list();
@@ -23,13 +30,52 @@ export class WorldController {
     return this.candidates.discover();
   }
 
-  @Post('candidates/:id/permit')
-  permit(@Param('id') id: string) {
-    return this.candidates.permit(id);
+  // 허락 체크·초안 수정 {permitted?, draftTitle?, draftScript?}
+  @Patch('candidates/:id')
+  update(@Param('id') id: string, @Body() body: { permitted?: boolean; draftTitle?: string; draftScript?: string }) {
+    return this.candidates.update(id, body ?? {});
+  }
+
+  // 지금 바로 업로드 (허락 체크된 후보만)
+  @Post('candidates/:id/upload')
+  upload(@Param('id') id: string) {
+    return this.candidates.upload(id);
   }
 
   @Post('candidates/:id/reject')
   reject(@Param('id') id: string) {
     return this.candidates.reject(id);
+  }
+
+  // ─── Discord 링크용 (서명 토큰 필요) ───
+  // GET은 확인 화면만 — Discord 링크 미리보기가 GET을 자동 호출하므로 실제 변경은 버튼(POST)으로
+  @Get('c/:id/:action')
+  @Header('Content-Type', 'text/html; charset=utf-8')
+  async confirm(@Param('id') id: string, @Param('action') action: string, @Query('t') t: string) {
+    if ((action !== 'permit' && action !== 'reject') || !this.candidates.verify(id, action, t)) return page('잘못된 링크', '<h1>잘못된 링크예요</h1>');
+    const c = await this.candidates.findOne(id);
+    if (!c) return page('없음', '<h1>후보를 찾을 수 없어요</h1>');
+    const permit = action === 'permit';
+    return page(permit ? '허락받음 체크' : '후보 제외', `
+      ${c.thumbnailUrl ? `<img src="${esc(c.thumbnailUrl)}" alt="">` : ''}
+      <h1>${esc(c.draftTitle ?? c.title)}</h1>
+      <p>원본: <a href="${esc(c.videoUrl)}">${esc(c.title)}</a><br>원작자: <a href="${esc(c.channelUrl)}">${esc(c.channelTitle)}</a></p>
+      ${c.draftScript ? `<p>대본 초안: ${esc(c.draftScript)}</p>` : ''}
+      <form method="post" action="/world/c/${esc(id)}/${action}?t=${esc(t)}">
+        <button class="${permit ? '' : 'r'}">${permit ? '✅ 원작자 허락받았어요' : '이 후보 제외하기'}</button>
+      </form>`);
+  }
+
+  @Post('c/:id/:action')
+  @Header('Content-Type', 'text/html; charset=utf-8')
+  async act(@Param('id') id: string, @Param('action') action: string, @Query('t') t: string) {
+    if ((action !== 'permit' && action !== 'reject') || !this.candidates.verify(id, action, t)) return page('잘못된 링크', '<h1>잘못된 링크예요</h1>');
+    if (action === 'reject') {
+      await this.candidates.reject(id);
+      return page('제외됨', '<h1>제외했어요</h1><p>이 후보는 업로드되지 않아요.</p>');
+    }
+    await this.candidates.update(id, { permitted: true });
+    const n = await this.candidates.queuePosition(id);
+    return page('체크 완료', `<h1>✅ 허락받음 체크 완료</h1><p>매일 19:00에 하나씩 올라가요. 대기 순서: <b>${n}번째</b>${n === 1 ? ' (오늘 19:00)' : ''}.</p><p>제목·대본은 대시보드 → 어라운드월드 → 콘텐츠 승인에서 고칠 수 있어요.</p>`);
   }
 }

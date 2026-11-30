@@ -5,6 +5,7 @@ import type { StoryCandidate } from '../types/candidate';
 export type WorldCandidate = {
   id: string; videoUrl: string; title: string; channelTitle: string; channelUrl: string; thumbnailUrl: string | null;
   views: number; status: 'PENDING' | 'MAKING' | 'USED' | 'FAILED' | 'REJECTED'; uploadUrl: string | null; error: string | null; createdAt: string;
+  draftTitle: string | null; draftScript: string | null; permitted: boolean;
 };
 
 const client = axios.create({ baseURL: import.meta.env.VITE_API_URL ?? '/api' });
@@ -35,7 +36,11 @@ export const api = {
     run: () => client.post<{ success: boolean; uploadId?: string; url?: string; error?: string }>('/world/run').then((r) => r.data),
     candidates: () => client.get<WorldCandidate[]>('/world/candidates').then((r) => r.data),
     discover: () => client.post<{ added: number }>('/world/candidates/discover', null, { timeout: 3 * 60_000 }).then((r) => r.data),
-    permit: (id: string) => client.post<{ started: boolean; error?: string }>(`/world/candidates/${id}/permit`).then((r) => r.data),
+    update: (id: string, body: { permitted?: boolean; draftTitle?: string; draftScript?: string }) =>
+      client.patch(`/world/candidates/${id}`, body).then((r) => r.data),
+    // 영상 받기·더빙·합성·업로드까지 수 분
+    upload: (id: string) =>
+      client.post<{ success: boolean; url?: string; error?: string }>(`/world/candidates/${id}/upload`, null, { timeout: 10 * 60_000 }).then((r) => r.data),
     reject: (id: string) => client.post(`/world/candidates/${id}/reject`).then((r) => r.data),
   },
   scheduler: {

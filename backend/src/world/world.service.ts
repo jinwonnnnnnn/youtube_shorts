@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
 import { ConfigService } from '@nestjs/config';
 import * as https from 'https';
 import * as fs from 'fs';
@@ -32,12 +31,7 @@ export class WorldService {
     private readonly worldVideo: WorldVideoService,
   ) {}
 
-  // 매일 19:00 KST (= 10:00 UTC) — 1번 채널(17:00)과 겹치지 않게. 끄기: fly secrets set WORLD_AUTO_UPLOAD=off
-  @Cron('0 10 * * *', { timeZone: 'UTC' })
-  async scheduled() {
-    if (/^(0|false|off)$/i.test(this.config.get<string>('WORLD_AUTO_UPLOAD') ?? '')) return;
-    await this.run();
-  }
+  // 19:00 자동 업로드는 WorldCandidatesService.scheduledUpload (허락받은 후보 우선, 없으면 run())
 
   // 자동: 커먼즈 실제 영상 선택 → 대본
   async run(): Promise<WorldResult> {
@@ -49,16 +43,20 @@ export class WorldService {
   }
 
   // 수동: 사용자가 원작자 허락을 받고 등록한 영상 URL (유튜브·틱톡·인스타 등) → 장면을 보고 대본
-  async runFromUrl(input: { url: string; credit: string; note?: string; permission: boolean }): Promise<WorldResult> {
+  // preset: 사용자가 확인한 제목·대본 초안 — 있으면 그대로 사용 (없으면 장면을 보고 새로 작성)
+  async runFromUrl(input: { url: string; credit: string; note?: string; permission: boolean; preset?: { title: string; script: string; description: string; tags: string[] } }): Promise<WorldResult> {
     if (input.permission !== true) return { success: false, error: '원작자 사용 허락 확인이 필요합니다' };
     if (!/^https?:\/\//.test(input.url ?? '')) return { success: false, error: '영상 URL이 올바르지 않습니다' };
     if (!input.credit?.trim()) return { success: false, error: '원작자(채널명/계정)를 입력해 주세요' };
     return this.execute('허락받은 영상', async (used, _mine, uploadId) => {
       const src = await this.worldVideo.fetchPermitted(input.url, uploadId);
       this.logger.log(`[world] 허락받은 영상: "${src.title}" ${src.duration}s ${src.width}x${src.height}`);
-      const frames = await this.worldVideo.frames(src.path, src.duration);
-      if (!frames.length) throw new Error('영상 장면 추출 실패');
-      const s = await this.content.scriptForFrames(frames, { note: input.note, sourceTitle: src.title }, used);
+      let s = input.preset;
+      if (!s) {
+        const frames = await this.worldVideo.frames(src.path, src.duration);
+        if (!frames.length) throw new Error('영상 장면 추출 실패');
+        s = await this.content.scriptForFrames(frames, { note: input.note, sourceTitle: src.title }, used);
+      }
       const story: WorldStory = {
         ...s,
         clip: { title: src.title, pageUrl: input.url, url: input.url, thumbUrl: '', description: input.note ?? '', artist: input.credit.trim(),

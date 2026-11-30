@@ -63,8 +63,8 @@ enum CandidateStatus {
   USED      // 영상 제작에 사용 완료
 }
 
-// 어라운드월드 후보 — 해외 유튜브 인기 영상. 사용자가 원작자 허락을 받고 체크하면 제작·업로드
-// status: PENDING(허락 대기) → MAKING(제작 중) → USED(업로드 완료) / FAILED / REJECTED
+// 어라운드월드 후보 — 해외 유튜브 인기 영상 + 한국어 초안. 사용자가 허락받음 체크(permitted) 후 업로드 버튼을 눌러야 제작·업로드
+// status: PENDING(대기) → MAKING(제작 중) → USED(업로드 완료) / FAILED / REJECTED
 model WorldCandidate {
   id           String   @id @default(cuid())
   videoUrl     String   @unique
@@ -74,6 +74,12 @@ model WorldCandidate {
   thumbnailUrl String?
   views        Int      @default(0)
   keyword      String?
+  sourceDescription String? // 원본 영상 설명 (초안 작성 근거)
+  draftTitle   String?  // 한국어 제목 초안 (사용자가 수정 가능)
+  draftScript  String?  // 한국어 대본 초안 (사용자가 수정 가능)
+  draftDescription String?
+  draftTags    String[] @default([])
+  permitted    Boolean  @default(false) // 원작자 허락 받음 (사용자 체크)
   status       String   @default("PENDING")
   uploadUrl    String?
   error        String?

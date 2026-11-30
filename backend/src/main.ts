@@ -11,7 +11,8 @@ async function bootstrap() {
   app.enableCors({
     origin: (origin, callback) => {
       if (!origin) return callback(null, true);
-      if (origin.endsWith('.vercel.app') || allowedOrigins.includes(origin)) {
+      // 자기 도메인 허용 — Discord '허락받음 체크' 확인 페이지의 폼 POST (same-origin)
+      if (origin.endsWith('.vercel.app') || origin === 'https://youtube-shorts-jw.fly.dev' || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
       callback(new Error('Not allowed by CORS'));
