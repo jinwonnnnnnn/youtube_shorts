@@ -70,7 +70,7 @@ export class WorldContentService {
     throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
   }
 
-  private async keywords(avoid: string[]): Promise<string[]> {
+  async keywords(avoid: string[]): Promise<string[]> {
     const msg = await this.client.messages.create({ model: MODEL, max_tokens: 600, messages: [{ role: 'user', content: KEYWORD_PROMPT(avoid) }] });
     const kws = parseKeywords(msg.content[0]?.type === 'text' ? msg.content[0].text : '', 14);
     // 매번 다른 순서로 (같은 검색어가 늘 먼저 채택되는 편향 방지)

@@ -62,3 +62,21 @@ enum CandidateStatus {
   REJECTED  // 거절됨
   USED      // 영상 제작에 사용 완료
 }
+
+// 어라운드월드 후보 — 해외 유튜브 인기 영상. 사용자가 원작자 허락을 받고 체크하면 제작·업로드
+// status: PENDING(허락 대기) → MAKING(제작 중) → USED(업로드 완료) / FAILED / REJECTED
+model WorldCandidate {
+  id           String   @id @default(cuid())
+  videoUrl     String   @unique
+  title        String
+  channelTitle String
+  channelUrl   String
+  thumbnailUrl String?
+  views        Int      @default(0)
+  keyword      String?
+  status       String   @default("PENDING")
+  uploadUrl    String?
+  error        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+}

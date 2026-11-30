@@ -173,6 +173,34 @@ export class YoutubeService {
     }
   }
 
+  // 어라운드월드 후보 — 해외(비한국) 쇼츠만: 영어권 검색 + 한글 제목·한국 채널 제외, 조회수순
+  async searchForeignShorts(query: string, maxResults = 15): Promise<{ id: string; title: string; channelTitle: string; channelId: string; views: number; thumb: string }[]> {
+    try {
+      const res = await this.youtube.search.list({
+        part: ['snippet'], q: query, type: ['video'], videoDuration: 'short',
+        regionCode: 'US', relevanceLanguage: 'en', order: 'viewCount', maxResults,
+      });
+      const items = (res.data.items ?? []).filter((i) => i.id?.videoId);
+      if (!items.length) return [];
+      const hangul = /[\uAC00-\uD7A3]/;
+      const [stats, chans] = await Promise.all([
+        this.youtube.videos.list({ part: ['statistics', 'snippet'], id: items.map((i) => i.id!.videoId!) }),
+        this.youtube.channels.list({ part: ['snippet'], id: [...new Set(items.map((i) => i.snippet?.channelId).filter(Boolean) as string[])] }),
+      ]);
+      const country = new Map((chans.data.items ?? []).map((c) => [c.id!, c.snippet?.country ?? '']));
+      return (stats.data.items ?? [])
+        .filter((v) => !hangul.test(v.snippet?.title ?? '') && !hangul.test(v.snippet?.channelTitle ?? '') && country.get(v.snippet?.channelId ?? '') !== 'KR')
+        .map((v) => ({
+          id: v.id!, title: v.snippet?.title ?? '', channelTitle: v.snippet?.channelTitle ?? '', channelId: v.snippet?.channelId ?? '',
+          views: parseInt(v.statistics?.viewCount ?? '0', 10),
+          thumb: v.snippet?.thumbnails?.high?.url ?? v.snippet?.thumbnails?.default?.url ?? '',
+        }));
+    } catch (err) {
+      this.logger.warn(`해외 쇼츠 검색 실패 (${query}): ${err instanceof Error ? err.message : String(err)}`);
+      return [];
+    }
+  }
+
   async getVideoStats(videoIds: string[]): Promise<Record<string, { views: number; likes: number; comments: number }>> {
     if (!videoIds.length) return {};
     const res = await this.youtube.videos.list({

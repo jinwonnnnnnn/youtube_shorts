@@ -8,10 +8,12 @@ import { WorldService } from './world.service';
 import { WorldContentService } from './world-content.service';
 import { WorldVideoService } from './world-video.service';
 import { WorldController } from './world.controller';
+import { WorldCandidatesService } from './world-candidates.service';
+import { PrismaService } from '../prisma/prisma.service';
 
 @Module({
   imports: [UploadsModule, YoutubeModule, TtsModule, MusicModule, VideoModule],
-  providers: [WorldService, WorldContentService, WorldVideoService],
+  providers: [WorldService, WorldContentService, WorldVideoService, WorldCandidatesService, PrismaService],
   controllers: [WorldController],
   exports: [WorldService],
 })
