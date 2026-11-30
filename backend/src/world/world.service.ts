@@ -2,7 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { ConfigService } from '@nestjs/config';
 import * as https from 'https';
-import { UploadStatus } from '@prisma/client';
+import * as fs from 'fs';
+import { UploadStatus, type Upload } from '@prisma/client';
+import type { WorldStory } from './world-plan';
+
+export type WorldResult = { success: boolean; uploadId?: string; url?: string; error?: string };
 import { UploadsService } from '../uploads/uploads.service';
 import { YoutubeService } from '../youtube/youtube.service';
 import { TtsService } from '../tts/tts.service';
@@ -35,24 +39,58 @@ export class WorldService {
     await this.run();
   }
 
-  async run(): Promise<{ success: boolean; uploadId?: string; url?: string; error?: string }> {
+  // 자동: 커먼즈 실제 영상 선택 → 대본
+  async run(): Promise<WorldResult> {
+    return this.execute('커먼즈 자동', async (used, mine) => {
+      const usedClips = new Set(mine.map((u) => u.sourceUrl).filter((x): x is string => !!x));
+      const story = await this.content.generate(used, usedClips);
+      return { story, description: `${story.description}\n\n${creditLine(story.clip)}`, visualStyle: 'commons-clip' };
+    });
+  }
+
+  // 수동: 사용자가 원작자 허락을 받고 등록한 영상 URL (유튜브·틱톡·인스타 등) → 장면을 보고 대본
+  async runFromUrl(input: { url: string; credit: string; note?: string; permission: boolean }): Promise<WorldResult> {
+    if (input.permission !== true) return { success: false, error: '원작자 사용 허락 확인이 필요합니다' };
+    if (!/^https?:\/\//.test(input.url ?? '')) return { success: false, error: '영상 URL이 올바르지 않습니다' };
+    if (!input.credit?.trim()) return { success: false, error: '원작자(채널명/계정)를 입력해 주세요' };
+    return this.execute('허락받은 영상', async (used, _mine, uploadId) => {
+      const src = await this.worldVideo.fetchPermitted(input.url, uploadId);
+      this.logger.log(`[world] 허락받은 영상: "${src.title}" ${src.duration}s ${src.width}x${src.height}`);
+      const frames = await this.worldVideo.frames(src.path, src.duration);
+      if (!frames.length) throw new Error('영상 장면 추출 실패');
+      const s = await this.content.scriptForFrames(frames, { note: input.note, sourceTitle: src.title }, used);
+      const story: WorldStory = {
+        ...s,
+        clip: { title: src.title, pageUrl: input.url, url: input.url, thumbUrl: '', description: input.note ?? '', artist: input.credit.trim(),
+          license: '원작자 허락', duration: src.duration, width: src.width, height: src.height },
+      };
+      const credit = `🎞 원본 영상: ${input.credit.trim()} (원작자 허락을 받아 사용했습니다)\n${input.url}`;
+      return { story, description: `${s.description}\n\n${credit}`, localClip: src.path, visualStyle: 'permitted-clip' };
+    });
+  }
+
+  // 공통: 업로드 행 생성 → 소재·대본 → TTS → 영상 → 2번 채널 업로드 (+Discord)
+  private async execute(
+    label: string,
+    makeStory: (usedTitles: string[], mine: Upload[], uploadId: string) => Promise<{ story: WorldStory; description: string; localClip?: string; visualStyle: string }>,
+  ): Promise<WorldResult> {
     if (!this.youtube.hasChannel('world')) return { success: false, error: `${CHANNELS.world.tokenEnv} 미설정` };
     if (this.running) return { success: false, error: '이미 실행 중' };
     this.running = true;
-    this.logger.log('=== [world] 어라운드월드 파이프라인 시작 ===');
+    this.logger.log(`=== [world] 어라운드월드 파이프라인 시작 (${label}) ===`);
     let upload = await this.uploads.create({ title: '', description: '', script: '', category: WORLD_CATEGORY, tags: [], scheduledAt: new Date(), channel: 'world' });
+    let localClip: string | undefined;
     try {
-      // 1. 대본 (이 채널에서 이미 다룬 주제 제외 — DB + 채널 실제 영상 제목)
+      // 1. 소재·대본 (이 채널에서 이미 다룬 주제 제외 — DB + 채널 실제 영상 제목)
       const [mine, onChannel] = await Promise.all([
         this.uploads.findAll({ take: 200, channel: 'world' }),
         this.youtube.getChannelVideoTitles(50, 'world'),
       ]);
-      const used = [...new Set([...mine.map((u) => u.title).filter(Boolean), ...onChannel])];
-      // 이미 쓴 커먼즈 영상 (sourceUrl에 원본 URL 저장)
-      const usedClips = new Set(mine.map((u) => u.sourceUrl).filter((x): x is string => !!x));
-      const story = await this.content.generate(used, usedClips);
+      const used = [...new Set([...mine.filter((u) => u.id !== upload.id).map((u) => u.title).filter(Boolean), ...onChannel])];
+      const made = await makeStory(used, mine, upload.id);
+      const { story, description } = made;
+      localClip = made.localClip;
       this.logger.log(`[world] 대본: "${story.title}" (${story.script.length}자, 영상 "${story.clip.title}")`);
-      const description = `${story.description}\n\n${creditLine(story.clip)}`;
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.SCRIPT_GENERATED, {
         title: story.title, description, script: story.script, tags: story.tags, sourceUrl: story.clip.url,
       });
@@ -63,8 +101,8 @@ export class WorldService {
 
       // 3. 영상
       const musicPath = (await this.music.getMusicPath('유익한영상', 60).catch(() => null)) ?? undefined;
-      const videoPath = await this.worldVideo.assemble({ story, audioPath, vttPath, uploadId: upload.id, musicPath });
-      upload = await this.uploads.updateStatus(upload.id, UploadStatus.VIDEO_ASSEMBLED, { videoPath, visualStyle: 'commons-clip' });
+      const videoPath = await this.worldVideo.assemble({ story, audioPath, vttPath, uploadId: upload.id, musicPath, localClip });
+      upload = await this.uploads.updateStatus(upload.id, UploadStatus.VIDEO_ASSEMBLED, { videoPath, visualStyle: made.visualStyle });
 
       // 4. 업로드 (2번 채널 토큰)
       await this.uploads.updateStatus(upload.id, UploadStatus.UPLOADING);
@@ -83,10 +121,11 @@ export class WorldService {
       const reauth = error.includes('invalid_grant')
         ? `\n\n🔐 토큰 만료 → https://youtube-shorts-jw.fly.dev/youtube/auth 에서 **${CHANNELS.world.name}** 계정으로 재인증 후 \`fly secrets set ${CHANNELS.world.tokenEnv}=값 -a youtube-shorts-jw\``
         : '';
-      await this.discord(`⚠️ [${CHANNELS.world.name}] 업로드 실패`, error.slice(0, 1500) + reauth, 0xff4444);
+      await this.discord(`⚠️ [${CHANNELS.world.name}] 업로드 실패 (${label})`, error.slice(0, 1500) + reauth, 0xff4444);
       return { success: false, uploadId: upload.id, error };
     } finally {
       this.running = false;
+      if (localClip) try { fs.unlinkSync(localClip); } catch { /* 이미 정리됨 */ }
     }
   }
 

@@ -8,6 +8,7 @@ import { pipeline } from 'stream/promises';
 import sharp from 'sharp';
 import { VideoService } from '../video/video.service';
 import { overlaySvg, type WorldStory } from './world-plan';
+import { balanceLines } from '../video/caption-split';
 
 // 2번 채널 영상 조립 — 커먼즈 실제 영상 1개를 가운데(가로 영상은 확대·좌우 크롭), 같은 영상을 흐리게 배경으로,
 // 위 제목·아래 자막 + 내레이션·배경음악. 영상이 대본보다 짧으면 반복.
@@ -35,19 +36,20 @@ export class WorldVideoService {
     fs.mkdirSync(this.outputDir, { recursive: true });
   }
 
-  async assemble(opts: { story: WorldStory; audioPath: string; vttPath: string; uploadId: string; musicPath?: string }): Promise<string> {
-    const { story, audioPath, vttPath, uploadId, musicPath } = opts;
+  // localClip: 이미 받아둔 영상(허락받은 URL 등록 경로) — 있으면 커먼즈 다운로드 생략
+  async assemble(opts: { story: WorldStory; audioPath: string; vttPath: string; uploadId: string; musicPath?: string; localClip?: string }): Promise<string> {
+    const { story, audioPath, vttPath, uploadId, musicPath, localClip } = opts;
     const dir = this.outputDir;
     const out = path.join(dir, `${uploadId}.mp4`);
-    const clipPath = path.join(dir, `${uploadId}_w_clip`);
+    const clipPath = localClip ?? path.join(dir, `${uploadId}_w_clip`);
     const temps: string[] = [vttPath, clipPath];
     const duration = await this.video.getAudioDuration(audioPath);
     const { clip } = story;
 
     try {
       // 1. 영상 다운로드 (720p 트랜스코드 우선)
-      let ok = false;
-      for (const u of commonsVariants(clip.url)) {
+      let ok = !!localClip && fs.existsSync(localClip);
+      for (const u of ok ? [] : commonsVariants(clip.url)) {
         try { await this.download(u, clipPath); ok = true; this.logger.log(`[world] 영상 다운로드: ${u.split('/').pop()}`); break; }
         catch (e) { this.logger.warn(`[world] 다운로드 실패 ${u.split('/').pop()}: ${e instanceof Error ? e.message : e}`); }
       }
@@ -57,7 +59,7 @@ export class WorldVideoService {
       const chunks = this.video.buildChunksFromScript(story.script, fs.readFileSync(vttPath, 'utf8'), duration);
       const frames: { framePath: string; start: number; end: number }[] = [];
       const render = async (caption: string, progress: number, file: string) => {
-        await sharp(Buffer.from(overlaySvg({ title: story.title, caption, progress }))).resize(OUT_W, OUT_H).png().toFile(file);
+        await sharp(Buffer.from(overlaySvg({ title: balanceLines(story.title, 13), caption: balanceLines(caption, 15), progress }))).resize(OUT_W, OUT_H).png().toFile(file);
         temps.push(file);
       };
       for (let i = 0; i < chunks.length; i++) {
@@ -100,6 +102,45 @@ export class WorldVideoService {
     } finally {
       this.video.cleanup(temps);
     }
+  }
+
+  // 허락받은 영상 URL(유튜브·틱톡·인스타 등) 다운로드 — yt-dlp, 720p 이하 mp4
+  async fetchPermitted(url: string, uploadId: string): Promise<{ path: string; title: string; duration: number; width: number; height: number }> {
+    const out = path.join(this.outputDir, `${uploadId}_w_src.mp4`);
+    const meta = await this.run('yt-dlp', ['--no-playlist', '--no-warnings', '-f', 'bv*[height<=1280]+ba/b[height<=1280]/b',
+      '--merge-output-format', 'mp4', '-o', out, '--print', 'after_move:%(title)s', url], 180_000);
+    if (!fs.existsSync(out)) throw new Error('영상 다운로드 실패 (yt-dlp 결과 없음)');
+    const probe = await this.run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', out], 30_000);
+    const j = JSON.parse(probe);
+    return { path: out, title: meta.trim().split('\n').pop() ?? '', duration: Math.round(Number(j.format?.duration ?? 0)),
+      width: Number(j.streams?.[0]?.width ?? 0), height: Number(j.streams?.[0]?.height ?? 0) };
+  }
+
+  // 대본 작성용 장면 프레임 (영상 전체에서 고르게 n장, 가로 512px JPEG)
+  async frames(file: string, duration: number, n = 5): Promise<Buffer[]> {
+    const out: Buffer[] = [];
+    for (let i = 0; i < n; i++) {
+      const t = Math.max(0, (duration * (i + 0.5)) / n);
+      const f = `${file}_f${i}.jpg`;
+      try {
+        await this.ffmpeg(['-y', '-ss', t.toFixed(2), '-i', file, '-vframes', '1', '-vf', 'scale=512:-2', f]);
+        out.push(fs.readFileSync(f));
+      } catch { /* 일부 프레임 실패 무시 */ }
+      this.video.cleanup([f]);
+    }
+    return out;
+  }
+
+  private run(cmd: string, args: string[], timeoutMs: number): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const proc = spawn(cmd, args);
+      const out: string[] = [], err: string[] = [];
+      const timer = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error(`${cmd} 시간 초과`)); }, timeoutMs);
+      proc.stdout.on('data', (d: Buffer) => out.push(d.toString()));
+      proc.stderr.on('data', (d: Buffer) => err.push(d.toString()));
+      proc.on('close', (code) => { clearTimeout(timer); code === 0 ? resolve(out.join('')) : reject(new Error(`${cmd} 실패 (${code}): ${err.join('').slice(-300)}`)); });
+      proc.on('error', (e) => { clearTimeout(timer); reject(e); });
+    });
   }
 
   private async download(url: string, dest: string): Promise<void> {

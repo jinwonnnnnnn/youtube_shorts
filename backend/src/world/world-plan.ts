@@ -42,7 +42,8 @@ export function parseWorldPick(text: string, candidates: CommonsClip[]): WorldSt
 }
 
 // 자막 오버레이 SVG (1080×1920 투명 배경) — 상단 제목 고정 + 하단 자막
-export function overlaySvg(opts: { title: string; caption: string; progress: number; W?: number; H?: number }): string {
+// caption: 이미 나눈 줄 배열(caption-split.balanceLines) 권장 — 문자열이면 단순 줄바꿈
+export function overlaySvg(opts: { title: string | string[]; caption: string | string[]; progress: number; W?: number; H?: number }): string {
   const W = opts.W ?? 1080, H = opts.H ?? 1920;
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const wrap = (s: string, max: number, lines: number) => {
@@ -56,11 +57,11 @@ export function overlaySvg(opts: { title: string; caption: string; progress: num
     return out.slice(0, lines);
   };
   const font = `font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif" font-weight="900" text-anchor="middle" paint-order="stroke" stroke="black"`;
-  const titleLines = wrap(opts.title, 13, 2);
+  const titleLines = Array.isArray(opts.title) ? opts.title.slice(0, 2) : wrap(opts.title, 13, 2);
   const titleFs = 78, titleTop = 230;
   const title = titleLines.map((l, i) =>
     `<text x="${W / 2}" y="${titleTop + i * (titleFs + 18)}" font-size="${titleFs}" fill="${i === 0 ? '#ffffff' : '#ffd84d'}" stroke-width="14" ${font}>${esc(l)}</text>`).join('');
-  const capLines = wrap(opts.caption, 14, 2);
+  const capLines = Array.isArray(opts.caption) ? opts.caption.slice(0, 2) : wrap(opts.caption, 14, 2);
   const capFs = 70, capTop = 1430;
   const cap = capLines.map((l, i) =>
     `<text x="${W / 2}" y="${capTop + i * (capFs + 16)}" font-size="${capFs}" fill="#ffffff" stroke-width="12" ${font}>${esc(l)}</text>`).join('');

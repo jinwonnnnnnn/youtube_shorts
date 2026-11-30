@@ -20,20 +20,22 @@ const OPENAI_VOICES: Record<string, string> = {
   'Funny Stories': 'alloy',
   '이거누구잘못임?': 'alloy',
   '유익한영상': 'alloy',
-  '해외지식': 'alloy',
+  '해외지식': 'onyx',   // 2번 채널 — 낮은 남성 내레이터 (12/01 사용자 요청)
 };
 // 재생 속도 (쇼츠 몰입감) — 환경변수 OPENAI_TTS_SPEED로 덮어쓰기 가능
 const OPENAI_SPEED = 1.2;
 // 카테고리별 말투 지시 (자연스러움 핵심)
 // 11/26 사용자 요청: 반전 부분에서 갑자기 빨라지는 등 극적인 연출 금지 → 처음부터 끝까지 일정한 속도·톤, 성별 색 옅은 중성적 톤
-const STEADY = 'Keep the same steady pace and energy from the first sentence to the last: do not speed up, slow down, or get dramatic at the twist or punchline. ' +
-  'Use a gender-neutral, calm and natural voice. Sound human and conversational, not robotic.';
+const PACE = 'Keep the same steady pace and energy from the first sentence to the last: do not speed up, slow down, or get dramatic at the twist or punchline. ' +
+  'Sound human and conversational, not robotic.';
+const STEADY = `${PACE} Use a gender-neutral, calm and natural voice.`;
 const OPENAI_INSTRUCTIONS: Record<string, string> = {
   'Funny Stories': `Speak in natural, casual Korean, like telling a funny story to a friend. ${STEADY}`,
   '이거누구잘못임?': `Speak in natural Korean, like sharing a relationship dilemma and asking for judgment. ${STEADY}`,
   '유익한영상': `Speak in clear, friendly, trustworthy Korean, like explaining a useful life tip. ${STEADY}`,
   // 2번 채널 어라운드월드 — 다큐 내레이터 톤
-  '해외지식': `Speak in clear, calm Korean like a curious documentary narrator explaining a fascinating fact. ${STEADY}`,
+  // 12/01 사용자 요청: 신뢰감 있게 더 남성적인 목소리
+  '해외지식': `Speak in clear, calm Korean like a trustworthy male documentary narrator with a low, warm voice, explaining a fascinating fact. ${PACE}`,
 };
 
 @Injectable()

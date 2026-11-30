@@ -28,6 +28,9 @@ export const api = {
   },
   world: {
     run: () => client.post<{ success: boolean; uploadId?: string; url?: string; error?: string }>('/world/run').then((r) => r.data),
+    // 영상 받기·대본·합성·업로드까지 수 분 → 타임아웃 넉넉히
+    fromUrl: (body: { url: string; credit: string; note?: string; permission: boolean }) =>
+      client.post<{ success: boolean; uploadId?: string; url?: string; error?: string }>('/world/from-url', body, { timeout: 10 * 60_000 }).then((r) => r.data),
   },
   scheduler: {
     trigger: () => client.post<{ success: boolean; uploadId?: string; error?: string }>('/scheduler/trigger').then((r) => r.data),

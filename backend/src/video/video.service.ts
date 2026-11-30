@@ -7,6 +7,7 @@ import * as path from 'path';
 import { ImageService, STORY_CATEGORIES } from './image.service';
 import { FootageService } from '../footage/footage.service';
 import { IllustrationService } from '../illustration/illustration.service';
+import { groupCaptionWords } from './caption-split';
 
 export interface VideoAssembleOptions {
   audioPath: string;
@@ -310,35 +311,15 @@ export class VideoService {
       charPos += word.length;
     }
 
-    // 24자(=2줄×12자) 이하로 그룹핑, 문장 끝 즉시 flush
-    const MAX_PHRASE = 24;
-    const SENTENCE_END = /[.!?。！？…]+$/;
+    // 자연스러운 경계로 묶기 — 문장 끝·절 경계(~는데, 쉼표)에서 끊고 꾸미는 말 뒤에서는 안 끊음 (caption-split.ts)
     const chunks: { text: string; start: number; end: number }[] = [];
-    let bufWords: string[] = [];
-    let bufStart = 0;
-    let bufEnd = 0;
-
-    for (const { word, start, end } of wordTimings) {
-      const candidate = [...bufWords, word].join(' ');
-      const isEnd = SENTENCE_END.test(word);
-
-      if (bufWords.length > 0 && candidate.replace(/\s/g, '').length > MAX_PHRASE) {
-        chunks.push({ text: bufWords.join(' '), start: bufStart, end: bufEnd });
-        bufWords = [word];
-        bufStart = start;
-      } else {
-        if (bufWords.length === 0) bufStart = start;
-        bufWords.push(word);
-      }
-      bufEnd = end;
-
-      if (isEnd) {
-        chunks.push({ text: bufWords.join(' '), start: bufStart, end: bufEnd });
-        bufWords = [];
-        bufStart = 0;
-      }
+    let k = 0;
+    for (const group of groupCaptionWords(words)) {
+      const first = wordTimings[k];
+      const last = wordTimings[k + group.length - 1];
+      chunks.push({ text: group.join(' '), start: first.start, end: last.end });
+      k += group.length;
     }
-    if (bufWords.length > 0) chunks.push({ text: bufWords.join(' '), start: bufStart, end: bufEnd });
 
     this.logger.log(`자막 청크 ${chunks.length}개 (스크립트 기반, 공백 보장)`);
     return chunks;

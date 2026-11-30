@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ChannelBadge } from '../components/ChannelBadge';
+import { PermittedVideoForm } from '../components/PermittedVideoForm';
 import { useChannelStore } from '../stores/channelStore';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
@@ -37,8 +38,9 @@ export function CandidatesPage() {
         <div className="max-w-4xl mx-auto">
           <h1 className="text-xl font-bold text-white mb-1">콘텐츠 승인<ChannelBadge /></h1>
           <p className="mt-4 text-sm text-zinc-400 bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-            어라운드월드는 승인 없이 매일 19:00 KST에 주제를 자동으로 골라 업로드해요. 콘텐츠 승인은 땃쥐노땃쥐(썰) 채널 전용이에요.
+            어라운드월드는 매일 19:00 KST에 위키미디어 커먼즈의 무료 실제 영상을 골라 자동 업로드해요. 아래에서 허락받은 영상을 직접 등록할 수도 있어요.
           </p>
+          <PermittedVideoForm />
         </div>
       </div>
     );

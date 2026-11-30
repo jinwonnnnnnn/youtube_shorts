@@ -111,6 +111,21 @@ export class WorldContentService {
     return parseWorldPick(msg.content[0]?.type === 'text' ? msg.content[0].text : '', shown);
   }
 
+  // 사용자가 원작자 허락을 받고 등록한 영상 — 장면 프레임을 보고 그 영상을 설명하는 대본 작성
+  async scriptForFrames(frames: Buffer[], hint: { note?: string; sourceTitle?: string }, avoid: string[]): Promise<{ title: string; script: string; description: string; tags: string[] }> {
+    const content: Anthropic.MessageParam['content'] = frames.map((f) => ({
+      type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: f.toString('base64') },
+    }));
+    content.push({ type: 'text', text: `위 이미지들은 한 영상의 장면을 시간 순서대로 뽑은 거야.${hint.sourceTitle ? `\n원본 제목: ${hint.sourceTitle}` : ''}${hint.note ? `\n등록자 메모(영상 내용 힌트): ${hint.note}` : ''}
+
+${PICK_PROMPT(0, avoid).split('[대본 규칙]')[1].replace(/JSON만 출력:.*$/s, '')}
+JSON만 출력: {"pick": 0, "title": "...", "script": "...", "description": "2~3문장 + 해시태그 3개", "tags": ["..."]}` });
+    const msg = await this.client.messages.create({ model: MODEL, max_tokens: 1500, messages: [{ role: 'user', content }] });
+    const dummy = { title: '', pageUrl: '', url: '', thumbUrl: '', description: '', artist: '', license: '', duration: 0, width: 0, height: 0 };
+    const { title, script, description, tags } = parseWorldPick(msg.content[0]?.type === 'text' ? msg.content[0].text : '', [dummy]);
+    return { title, script, description, tags };
+  }
+
   private async getJson(url: string): Promise<unknown> {
     for (let i = 0; i < 2; i++) {
       const res = await fetch(url, { headers: { 'User-Agent': UA } });
