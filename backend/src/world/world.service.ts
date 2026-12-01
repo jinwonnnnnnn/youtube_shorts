@@ -13,7 +13,6 @@ import { MusicService } from '../music/music.service';
 import { CHANNELS, WORLD_CATEGORY } from '../channels';
 import { WorldContentService } from './world-content.service';
 import { WorldVideoService } from './world-video.service';
-import { creditLine } from './commons';
 
 // 2번 채널 "어라운드월드" 파이프라인 — 해외 지식 대본 → TTS → 장면별 실사 영상 → 업로드 (channel='world')
 @Injectable()
@@ -38,7 +37,8 @@ export class WorldService {
     return this.execute('커먼즈 자동', async (used, mine) => {
       const usedClips = new Set(mine.map((u) => u.sourceUrl).filter((x): x is string => !!x));
       const story = await this.content.generate(used, usedClips);
-      return { story, description: `${story.description}\n\n${creditLine(story.clip)}`, visualStyle: 'commons-clip' };
+      // 12/02 사용자 요청: 설명란에 출처 표기 안 함 (CC0·퍼블릭 도메인만 쓰므로 표기 의무 없음)
+      return { story, description: story.description, visualStyle: 'commons-clip' };
     });
   }
 
@@ -62,8 +62,8 @@ export class WorldService {
         clip: { title: src.title, pageUrl: input.url, url: input.url, thumbUrl: '', description: input.note ?? '', artist: input.credit.trim(),
           license: '원작자 허락', duration: src.duration, width: src.width, height: src.height },
       };
-      const credit = `🎞 원본 영상: ${input.credit.trim()} (원작자 허락을 받아 사용했습니다)\n${input.url}`;
-      return { story, description: `${s.description}\n\n${credit}`, localClip: src.path, visualStyle: 'permitted-clip' };
+      // 12/02 사용자 요청: 출처·"허락받았습니다" 문구를 설명란에 남기지 않음
+      return { story, description: s.description, localClip: src.path, visualStyle: 'permitted-clip' };
     });
   }
 

@@ -1,6 +1,6 @@
 // 위키미디어 커먼즈 영상 후보 — 순수 함수 (commons.spec.ts로 테스트)
 // 12/01 사용자 피드백: Pexels 스톡은 주제와 무관한 영상 → "실제 그 장면" 영상을 먼저 고르고 대본을 그 영상에 맞춰 씀
-// 라이선스: 재사용·수정·상업적 이용이 가능하고 동일조건(SA) 의무가 없는 것만 (CC0 / 퍼블릭 도메인 / CC BY)
+// 라이선스: 12/02부터 저작자 표기 의무가 없는 CC0 / 퍼블릭 도메인만 (설명란 출처 표기 안 함)
 
 export interface CommonsClip {
   title: string;        // 파일명 (File: 제외)
@@ -23,6 +23,12 @@ export function isReusableLicense(lic: string): boolean {
   const l = lic.trim();
   if (/(^|[\s-])(SA|ND|NC)\b/i.test(l)) return false;
   return /^CC0\b/i.test(l) || /^CC BY\b/i.test(l) || /public domain|^PD\b/i.test(l);
+}
+
+// 12/02 사용자 요청: 설명란에 출처를 남기지 않음 → 저작자 표기 의무가 없는 CC0·퍼블릭 도메인만 사용 (CC BY는 표기 의무가 라이선스 조건)
+export function isAttributionFree(lic: string): boolean {
+  const l = lic.trim();
+  return /^CC0\b/i.test(l) || /public domain|^PD\b/i.test(l);
 }
 
 // 영상으로 쓸 만한지: 길이 15~240초, 가로 640 이상 (너무 짧으면 반복이 티 남, 너무 길면 강의·회의 영상일 확률↑)
@@ -55,7 +61,7 @@ export function parseCommonsSearch(json: unknown): CommonsClip[] {
       height: Number(ii.height ?? 0),
     };
     if (!clip.url || !clip.license) continue;
-    if (!isReusableLicense(clip.license) || !isUsableClip(clip)) continue;
+    if (!isAttributionFree(clip.license) || !isUsableClip(clip)) continue;
     out.push(clip);
   }
   return out;
