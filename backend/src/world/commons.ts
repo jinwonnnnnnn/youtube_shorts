@@ -1,6 +1,6 @@
 // 위키미디어 커먼즈 영상 후보 — 순수 함수 (commons.spec.ts로 테스트)
 // 12/01 사용자 피드백: Pexels 스톡은 주제와 무관한 영상 → "실제 그 장면" 영상을 먼저 고르고 대본을 그 영상에 맞춰 씀
-// 라이선스: 12/02부터 저작자 표기 의무가 없는 CC0 / 퍼블릭 도메인만 (설명란 출처 표기 안 함)
+// 라이선스: 재사용·수정·상업적 이용 가능 + 동일조건(SA) 의무 없음 (CC0 / 퍼블릭 도메인 / CC BY). CC BY만 설명란 출처 표기
 
 export interface CommonsClip {
   title: string;        // 파일명 (File: 제외)
@@ -25,7 +25,7 @@ export function isReusableLicense(lic: string): boolean {
   return /^CC0\b/i.test(l) || /^CC BY\b/i.test(l) || /public domain|^PD\b/i.test(l);
 }
 
-// 12/02 사용자 요청: 설명란에 출처를 남기지 않음 → 저작자 표기 의무가 없는 CC0·퍼블릭 도메인만 사용 (CC BY는 표기 의무가 라이선스 조건)
+// 출처 표기가 필요 없는 라이선스 — 12/02 사용자 요청: 표기가 필요한 것(CC BY)만 설명란에 출처, 나머지는 아무것도 안 남김
 export function isAttributionFree(lic: string): boolean {
   const l = lic.trim();
   return /^CC0\b/i.test(l) || /public domain|^PD\b/i.test(l);
@@ -61,7 +61,7 @@ export function parseCommonsSearch(json: unknown): CommonsClip[] {
       height: Number(ii.height ?? 0),
     };
     if (!clip.url || !clip.license) continue;
-    if (!isAttributionFree(clip.license) || !isUsableClip(clip)) continue;
+    if (!isReusableLicense(clip.license) || !isUsableClip(clip)) continue;
     out.push(clip);
   }
   return out;
@@ -77,7 +77,11 @@ export function commonsSearchUrl(query: string, limit = 15): string {
   return `https://commons.wikimedia.org/w/api.php?${params}`;
 }
 
-// 설명란 출처 표기 (CC BY 의무: 저작자·라이선스·출처 링크)
+// 설명란 출처 표기 — CC BY만 (의무: 저작자·라이선스·출처 링크), CC0·퍼블릭 도메인은 빈 문자열
+export function creditFor(c: CommonsClip): string {
+  return isAttributionFree(c.license) ? '' : creditLine(c);
+}
+
 export function creditLine(c: CommonsClip): string {
   return `🎞 영상 출처: "${c.title}" — ${c.artist} / ${c.license} / Wikimedia Commons\n${c.pageUrl}`;
 }

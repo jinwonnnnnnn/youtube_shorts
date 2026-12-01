@@ -13,6 +13,7 @@ import { MusicService } from '../music/music.service';
 import { CHANNELS, WORLD_CATEGORY } from '../channels';
 import { WorldContentService } from './world-content.service';
 import { WorldVideoService } from './world-video.service';
+import { creditFor } from './commons';
 
 // 2번 채널 "어라운드월드" 파이프라인 — 해외 지식 대본 → TTS → 장면별 실사 영상 → 업로드 (channel='world')
 @Injectable()
@@ -37,8 +38,9 @@ export class WorldService {
     return this.execute('커먼즈 자동', async (used, mine) => {
       const usedClips = new Set(mine.map((u) => u.sourceUrl).filter((x): x is string => !!x));
       const story = await this.content.generate(used, usedClips);
-      // 12/02 사용자 요청: 설명란에 출처 표기 안 함 (CC0·퍼블릭 도메인만 쓰므로 표기 의무 없음)
-      return { story, description: story.description, visualStyle: 'commons-clip' };
+      // 출처는 표기 의무가 있는 CC BY만 (12/02 사용자 요청: 필요한 것만 표기, 나머지는 아무것도 안 남김)
+      const credit = creditFor(story.clip);
+      return { story, description: credit ? `${story.description}\n\n${credit}` : story.description, visualStyle: 'commons-clip' };
     });
   }
 
