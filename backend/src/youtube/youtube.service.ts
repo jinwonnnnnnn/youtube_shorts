@@ -174,7 +174,7 @@ export class YoutubeService {
   }
 
   // 어라운드월드 후보 — 해외(비한국) 쇼츠만: 영어권 검색 + 한글 제목·한국 채널 제외, 조회수순
-  async searchForeignShorts(query: string, maxResults = 15): Promise<{ id: string; title: string; description: string; channelTitle: string; channelId: string; views: number; thumb: string }[]> {
+  async searchForeignShorts(query: string, maxResults = 15): Promise<{ id: string; title: string; description: string; channelTitle: string; channelId: string; views: number; subscribers: number; thumb: string }[]> {
     try {
       const res = await this.youtube.search.list({
         part: ['snippet'], q: query, type: ['video'], videoDuration: 'short',
@@ -187,16 +187,22 @@ export class YoutubeService {
       const licensor = /viralhog|jukin|failarmy|people are awesome|pet collective|newsflare|storyful|caters|rumble|viral ?snare|licens(e|ing)@|to license|for licensing|licensing (inquiries|requests)/i;
       const [stats, chans] = await Promise.all([
         this.youtube.videos.list({ part: ['statistics', 'snippet'], id: items.map((i) => i.id!.videoId!) }),
-        this.youtube.channels.list({ part: ['snippet'], id: [...new Set(items.map((i) => i.snippet?.channelId).filter(Boolean) as string[])] }),
+        this.youtube.channels.list({ part: ['snippet', 'statistics'], id: [...new Set(items.map((i) => i.snippet?.channelId).filter(Boolean) as string[])] }),
       ]);
       const country = new Map((chans.data.items ?? []).map((c) => [c.id!, c.snippet?.country ?? '']));
+      const subs = new Map((chans.data.items ?? []).map((c) => [c.id!, parseInt(c.statistics?.subscriberCount ?? '0', 10)]));
+      // 방송사·언론·대형 브랜드는 DM 허락이 사실상 불가 + 재미 소재가 아님 (12/03 사용자: "재밌는 게 없다") → 제외
+      const media = /news|bbc|abc|cnn|nbc|cbs|fox|reuters|associated press|\bap\b|guardian|times|post|vice|insider|bloomberg|national geographic|nat ?geo|discovery|gopro|smithsonian|pbs|sky|euronews|dw\b|al jazeera|wion|today|tonight|channel \d/i;
       return (stats.data.items ?? [])
         .filter((v) => !hangul.test(v.snippet?.title ?? '') && !hangul.test(v.snippet?.channelTitle ?? '') && country.get(v.snippet?.channelId ?? '') !== 'KR')
         .filter((v) => !licensor.test(`${v.snippet?.channelTitle ?? ''} ${v.snippet?.description ?? ''}`))
+        // 구독자 300만 이하 개인·소규모 크리에이터만 (허락받을 가능성)
+        .filter((v) => !media.test(v.snippet?.channelTitle ?? '') && (subs.get(v.snippet?.channelId ?? '') ?? 0) <= 3_000_000)
         .map((v) => ({
           id: v.id!, title: v.snippet?.title ?? '', description: (v.snippet?.description ?? '').slice(0, 500),
           channelTitle: v.snippet?.channelTitle ?? '', channelId: v.snippet?.channelId ?? '',
           views: parseInt(v.statistics?.viewCount ?? '0', 10),
+          subscribers: subs.get(v.snippet?.channelId ?? '') ?? 0,
           thumb: v.snippet?.thumbnails?.high?.url ?? v.snippet?.thumbnails?.default?.url ?? '',
         }));
     } catch (err) {

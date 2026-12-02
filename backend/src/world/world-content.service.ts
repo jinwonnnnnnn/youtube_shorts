@@ -117,6 +117,29 @@ export class WorldContentService {
     return parseWorldPick(msg.content[0]?.type === 'text' ? msg.content[0].text : '', shown);
   }
 
+  // 해외 유튜브 후보 고르기 — 썸네일·제목을 보고 "쇼츠로 재밌을" 것만, 서로 다른 소재로 최대 n개 (12/03: 재미없음·중복 피드백)
+  async rankCandidates(pool: { title: string; channelTitle: string; views: number; thumb: { b64: string; mime: 'image/jpeg' | 'image/png' } | null }[], n: number): Promise<number[]> {
+    const content: Anthropic.MessageParam['content'] = [];
+    pool.forEach((p, i) => {
+      content.push({ type: 'text', text: `[${i}] ${p.title} — ${p.channelTitle}, 조회수 ${p.views.toLocaleString()}` });
+      if (p.thumb) content.push({ type: 'image', source: { type: 'base64', media_type: p.thumb.mime, data: p.thumb.b64 } });
+    });
+    content.push({ type: 'text', text: `위 ${pool.length}개는 해외 유튜브 쇼츠야. 한국어 더빙·설명을 입혀 쇼츠 채널 "어라운드월드"에 올릴 후보를 최대 ${n}개 골라줘.
+
+[기준]
+- 한국 시청자가 첫 2초에 멈춰서 끝까지 볼 만큼 **재밌거나 신기하거나 "어떻게 저래?" 싶은** 것 우선
+- **서로 다른 소재**만 (같은 축제·같은 동물·같은 음식 등 비슷한 건 1개만)
+- 탈락: 뉴스·인터뷰·말로만 하는 영상, 화면만 봐서는 뭔지 모르는 것, 자극적·위험·혐오 장면, 단순 브이로그
+- 쓸 만한 게 적으면 적게 골라도 됨
+
+JSON만 출력: {"picks": [번호, ...]}  (재밌는 순)` });
+    const msg = await this.client.messages.create({ model: MODEL, max_tokens: 300, messages: [{ role: 'user', content }] });
+    const text = msg.content[0]?.type === 'text' ? msg.content[0].text : '';
+    const m = text.match(/\{[\s\S]*\}/);
+    const picks: unknown[] = m ? (JSON.parse(m[0]).picks ?? []) : [];
+    return [...new Set(picks.map(Number).filter((i) => Number.isInteger(i) && i >= 0 && i < pool.length))].slice(0, n);
+  }
+
   // 해외 유튜브 후보 초안 — 영상은 받지 않고 공개 정보(썸네일·원제목·설명)만으로 한국어 제목·대본 초안
   async draftFromMeta(thumb: { b64: string; mime: 'image/jpeg' | 'image/png' } | null, meta: { title: string; description: string }, avoid: string[]) {
     const content: Anthropic.MessageParam['content'] = [];

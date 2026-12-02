@@ -36,45 +36,67 @@ export class WorldCandidatesService {
   // ─── 후보 찾기 + 초안 + Discord 알림 — 매일 09:00 KST (= 00:00 UTC) ───
   @Cron('0 0 * * *', { timeZone: 'UTC' })
   async scheduledDiscover() {
-    await this.discover().catch((e) => this.logger.warn(`[world] 후보 찾기 실패: ${e.message}`));
+    await this.discover().catch(async (e) => {
+      this.logger.warn(`[world] 후보 찾기 실패: ${e.message}`);
+      await this.alert('⚠️ 어라운드월드 후보 찾기 실패', e.message);
+    });
   }
 
+  // 12/03 개선 (사용자: "재밌는 게 없고 비슷한 게 중복"):
+  //  - 검색어 10개 × 상위 2개로 후보 풀(~20) → Claude가 썸네일 보고 재밌고 서로 다른 소재 최대 6개 선택 (예전: 검색어당 2개를 그대로 저장 → 같은 소재 짝)
+  //  - 이전에 쓴 검색어(소재)는 다시 안 씀, 방송사·대형 채널 제외(youtube.searchForeignShorts)
   async discover(limit = 6): Promise<{ added: number }> {
     if (!this.youtube.hasChannel('world')) return { added: 0 };
-    const existing = await this.prisma.worldCandidate.findMany({ select: { videoUrl: true, title: true, draftTitle: true } });
+    const existing = await this.prisma.worldCandidate.findMany({ select: { videoUrl: true, title: true, draftTitle: true, keyword: true } });
     const uploaded = await this.prisma.upload.findMany({ where: { channel: 'world' }, select: { title: true } });
     const avoid = [...uploaded.map((u) => u.title), ...existing.map((c) => c.draftTitle ?? '')].filter(Boolean);
     const seen = new Set(existing.map((c) => c.videoUrl));
-    // 주제 3개 무작위 × 검색어 → 주제를 번갈아 6개만 검색 (검색 1회 = API 100 유닛)
-    const keywords = (await this.content.topicKeywords(existing.map((c) => c.title).slice(0, 40))).slice(0, 6);
-    const created: string[] = [];
+    const usedKw = new Set(existing.map((c) => (c.keyword ?? '').split(': ').pop()!.toLowerCase().trim()).filter(Boolean));
+    // 이미 다룬 소재(검색어·원제목)는 Claude에게도 알려 새 소재로
+    const keywords = (await this.content.topicKeywords([...usedKw, ...existing.map((c) => c.title)].slice(0, 60)))
+      .filter((k) => !usedKw.has(k.q.toLowerCase().trim()))
+      .slice(0, 10); // 검색 1회 = API 100 유닛 → 하루 1,000 (한도 10,000)
+
+    // 1. 후보 풀
+    type Found = Awaited<ReturnType<YoutubeService['searchForeignShorts']>>[number] & { topic: string; kw: string };
+    const pool: Found[] = [];
     for (const { topic, q: kw } of keywords) {
-      if (created.length >= limit) break;
-      const found = (await this.youtube.searchForeignShorts(kw)).filter((v) => v.views >= MIN_VIEWS);
-      let perKw = 0;
-      for (const v of found) {
-        const videoUrl = `https://www.youtube.com/shorts/${v.id}`;
-        if (seen.has(videoUrl) || perKw >= 2 || created.length >= limit) continue;
-        seen.add(videoUrl);
-        // 한국어 초안 (실패해도 후보는 저장 — 대시보드에서 직접 작성 가능)
-        const thumb = v.thumb ? await this.content.fetchImage(v.thumb).catch(() => null) : null;
-        const draft = await this.content.draftFromMeta(thumb, { title: v.title, description: v.description }, avoid).catch((e) => {
-          this.logger.warn(`[world] 초안 실패 "${v.title}": ${e instanceof Error ? e.message : e}`);
-          return null;
-        });
-        if (draft) avoid.push(draft.title);
-        const c = await this.prisma.worldCandidate.create({
-          data: {
-            videoUrl, title: v.title, channelTitle: v.channelTitle, channelUrl: `https://www.youtube.com/channel/${v.channelId}`,
-            thumbnailUrl: v.thumb, views: v.views, keyword: `${topic}: ${kw}`, sourceDescription: v.description,
-            draftTitle: draft?.title, draftScript: draft?.script, draftDescription: draft?.description, draftTags: draft?.tags ?? [],
-          },
-        });
-        created.push(c.id);
-        perKw++;
-      }
+      const found = (await this.youtube.searchForeignShorts(kw))
+        .filter((v) => v.views >= MIN_VIEWS && !seen.has(`https://www.youtube.com/shorts/${v.id}`) && !pool.some((p) => p.id === v.id))
+        .slice(0, 2);
+      pool.push(...found.map((v) => ({ ...v, topic, kw })));
     }
-    this.logger.log(`[world] 후보 ${created.length}개 추가 (검색어: ${keywords.map((k) => `${k.topic}/${k.q}`).join(', ')})`);
+    if (!pool.length) {
+      this.logger.warn(`[world] 후보 풀 0개 (검색어: ${keywords.map((k) => k.q).join(', ')})`);
+      return { added: 0 };
+    }
+
+    // 2. Claude가 재밌고 서로 다른 소재로 선택 (같은 검색어에서 2개는 금지)
+    const thumbs = await Promise.all(pool.map((v) => (v.thumb ? this.content.fetchImage(v.thumb).catch(() => null) : null)));
+    const ranked = await this.content.rankCandidates(pool.map((v, i) => ({ title: v.title, channelTitle: v.channelTitle, views: v.views, thumb: thumbs[i] })), limit);
+    const picked: number[] = [];
+    for (const i of ranked) if (!picked.some((j) => pool[j].kw === pool[i].kw)) picked.push(i);
+
+    // 3. 한국어 초안 + 저장
+    const created: string[] = [];
+    for (const i of picked) {
+      const v = pool[i];
+      const videoUrl = `https://www.youtube.com/shorts/${v.id}`;
+      const draft = await this.content.draftFromMeta(thumbs[i], { title: v.title, description: v.description }, avoid).catch((e) => {
+        this.logger.warn(`[world] 초안 실패 "${v.title}": ${e instanceof Error ? e.message : e}`);
+        return null;
+      });
+      if (draft) avoid.push(draft.title);
+      const c = await this.prisma.worldCandidate.create({
+        data: {
+          videoUrl, title: v.title, channelTitle: v.channelTitle, channelUrl: `https://www.youtube.com/channel/${v.channelId}`,
+          thumbnailUrl: v.thumb, views: v.views, keyword: `${v.topic}: ${v.kw}`, sourceDescription: v.description,
+          draftTitle: draft?.title, draftScript: draft?.script, draftDescription: draft?.description, draftTags: draft?.tags ?? [],
+        },
+      });
+      created.push(c.id);
+    }
+    this.logger.log(`[world] 후보 ${created.length}개 추가 (풀 ${pool.length}개, 검색어: ${keywords.map((k) => `${k.topic}/${k.q}`).join(', ')})`);
     if (created.length) await this.notifyDiscord(created);
     return { added: created.length };
   }
@@ -146,6 +168,12 @@ export class WorldCandidatesService {
     return this.prisma.worldCandidate.findUnique({ where: { id } });
   }
 
+  private async alert(title: string, message: string): Promise<void> {
+    const credit = /credit balance is too low/i.test(message);
+    await this.postDiscord({ embeds: [{ title, color: 0xff4444,
+      description: credit ? '💳 **Anthropic API 크레딧 부족** — console.anthropic.com → Plans & Billing에서 충전해 주세요' : message.slice(0, 1500) }] });
+  }
+
   private async notifyDiscord(ids: string[]): Promise<void> {
     const webhookUrl = this.config.get<string>('DISCORD_WEBHOOK_URL');
     if (!webhookUrl) return;
@@ -163,10 +191,16 @@ export class WorldCandidatesService {
       thumbnail: c.thumbnailUrl ? { url: c.thumbnailUrl } : undefined,
       color: 0x3987e5,
     }));
-    const payload = JSON.stringify({
+    await this.postDiscord({
       content: `🌍 **${CHANNELS.world.name} 후보 ${list.length}개** — 원작자에게 허락받으면 "허락받음 체크"를 눌러주세요. 체크된 영상은 19:00에 하나씩 올라가요.`,
       embeds,
     });
+  }
+
+  private async postDiscord(body: unknown): Promise<void> {
+    const webhookUrl = this.config.get<string>('DISCORD_WEBHOOK_URL');
+    if (!webhookUrl) return;
+    const payload = JSON.stringify(body);
     await new Promise<void>((resolve) => {
       const u = new URL(webhookUrl);
       const req = https.request(

@@ -321,6 +321,14 @@ export class SchedulerService {
       await this.uploads.updateStatus(upload.id, UploadStatus.FAILED, { errorMessage: error });
       if (error.includes('invalid_grant')) {
         await this.notifyDiscordReauth();
+      } else {
+        // 12/02 크레딧 소진으로 업로드가 조용히 실패 → 실패는 항상 Discord로
+        const credit = /credit balance is too low/i.test(error);
+        await this.sendDiscordEmbed({
+          title: `⚠️ ${CHANNELS.main.name} 업로드 실패`,
+          description: credit ? '💳 **Anthropic API 크레딧 부족** — console.anthropic.com → Plans & Billing에서 충전해 주세요. 충전 후 대시보드에서 재시도하면 돼요.' : error.slice(0, 1500),
+          color: 0xff4444,
+        });
       }
       return { success: false, uploadId: upload.id, error };
     } finally {

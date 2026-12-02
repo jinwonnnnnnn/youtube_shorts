@@ -121,7 +121,8 @@ export class WorldService {
       const reauth = error.includes('invalid_grant')
         ? `\n\n🔐 토큰 만료 → https://youtube-shorts-jw.fly.dev/youtube/auth 에서 **${CHANNELS.world.name}** 계정으로 재인증 후 \`fly secrets set ${CHANNELS.world.tokenEnv}=값 -a youtube-shorts-jw\``
         : '';
-      await this.discord(`⚠️ [${CHANNELS.world.name}] 업로드 실패 (${label})`, error.slice(0, 1500) + reauth, 0xff4444);
+      const credit = /credit balance is too low/i.test(error) ? '💳 **Anthropic API 크레딧 부족** — console.anthropic.com → Plans & Billing에서 충전해 주세요' : '';
+      await this.discord(`⚠️ [${CHANNELS.world.name}] 업로드 실패 (${label})`, credit || error.slice(0, 1500) + reauth, 0xff4444);
       return { success: false, uploadId: upload.id, error };
     } finally {
       this.running = false;
