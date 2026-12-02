@@ -36,6 +36,12 @@ export class WorldController {
     return this.candidates.update(id, body ?? {});
   }
 
+  // 초안 없는 후보 초안 다시 쓰기
+  @Post('candidates/redraft')
+  redraft() {
+    return this.candidates.redraftMissing();
+  }
+
   // 예약 순서 변경 {ids: [...]} — 첫 번째가 다음 19:00
   @Post('queue')
   reorder(@Body() body: { ids: string[] }) {

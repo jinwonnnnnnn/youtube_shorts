@@ -11,11 +11,29 @@ export interface WorldStory {
   clip: CommonsClip;
 }
 
-const jsonOf = (text: string, open: '{' | '[') => {
-  const m = text.match(open === '{' ? /\{[\s\S]*\}/ : /\[[\s\S]*\]/);
-  if (!m) throw new Error('응답에 JSON 없음');
-  return JSON.parse(m[0].replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, ''));
-};
+// 응답에서 첫 번째 완결된 JSON 객체/배열만 추출 — 뒤에 덧붙인 설명 속 괄호 때문에 깨지던 문제(12/03 초안 2개 실패) 방지
+export function extractJson(text: string, open: '{' | '['): string {
+  const close = open === '{' ? '}' : ']';
+  const start = text.indexOf(open);
+  if (start < 0) throw new Error('응답에 JSON 없음');
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === open) depth++;
+    else if (ch === close && --depth === 0) return text.slice(start, i + 1);
+  }
+  throw new Error('JSON이 닫히지 않음');
+}
+
+const jsonOf = (text: string, open: '{' | '[') =>
+  JSON.parse(extractJson(text, open).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, ''));
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
 // 어라운드월드 주제 풀 — 12/03 레퍼런스(임팩트파일) 실제 조회수 기반으로 재구성

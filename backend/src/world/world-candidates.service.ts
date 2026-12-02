@@ -154,6 +154,20 @@ export class WorldCandidatesService {
     return this.prisma.worldCandidate.update({ where: { id }, data });
   }
 
+  // 초안이 없는 대기 후보에 초안 다시 쓰기 (초안 실패분 복구)
+  async redraftMissing(): Promise<{ filled: number }> {
+    const missing = await this.prisma.worldCandidate.findMany({ where: { status: 'PENDING', draftScript: null } });
+    let filled = 0;
+    for (const c of missing) {
+      const thumb = c.thumbnailUrl ? await this.content.fetchImage(c.thumbnailUrl).catch(() => null) : null;
+      const d = await this.content.draftFromMeta(thumb, { title: c.title, description: c.sourceDescription ?? '' }, []).catch(() => null);
+      if (!d) continue;
+      await this.prisma.worldCandidate.update({ where: { id: c.id }, data: { draftTitle: d.title, draftScript: d.script, draftDescription: d.description, draftTags: d.tags } });
+      filled++;
+    }
+    return { filled };
+  }
+
   // 예약 순서 변경 — ids 순서대로 permittedAt을 다시 매김 (19:00 업로드 순서)
   async reorder(ids: string[]): Promise<{ ok: boolean }> {
     const base = Date.now() - ids.length * 1000; // 나중에 새로 예약한 건 이 뒤로

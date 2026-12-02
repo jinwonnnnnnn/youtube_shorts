@@ -1,7 +1,7 @@
 // 실행: pnpm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { overlaySvg, parseKeywords, parseTopicKeywords, parseWorldPick, pickTopics, WORLD_TOPICS } from './world-plan.ts';
+import { extractJson, overlaySvg, parseKeywords, parseTopicKeywords, parseWorldPick, pickTopics, WORLD_TOPICS } from './world-plan.ts';
 import type { CommonsClip } from './commons.ts';
 
 const clip = (title: string): CommonsClip => ({ title, pageUrl: 'p', url: 'u', thumbUrl: 't', description: '', artist: 'a', license: 'CC0', duration: 40, width: 1280, height: 720 });
@@ -43,4 +43,10 @@ test('주제별 검색어: 주제를 번갈아 섞고 중복·비영문 제거',
   const r = parseTopicKeywords('{"음식":["hand pulled noodles","cheese making"],"자연·동물":["bait ball","Hand Pulled Noodles","개미"]}', 10);
   assert.deepEqual(r.map((x) => x.q), ['hand pulled noodles', 'bait ball', 'cheese making']);
   assert.equal(r[1].topic, '자연·동물');
+});
+
+test('JSON 추출: 뒤에 덧붙인 설명·괄호 무시, 문자열 속 괄호 허용', () => {
+  const t = '{"pick":0,"title":"오이란 {행렬}","script":"a \\"b\\" }"}\n\n참고: {이건 설명}';
+  assert.equal(JSON.parse(extractJson(t, '{')).title, '오이란 {행렬}');
+  assert.throws(() => extractJson('없음', '{'));
 });

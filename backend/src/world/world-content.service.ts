@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
-import { parseTopicKeywords, parseWorldPick, pickTopics, type WorldStory } from './world-plan';
+import { extractJson, parseTopicKeywords, parseWorldPick, pickTopics, type WorldStory } from './world-plan';
 import { commonsSearchUrl, parseCommonsSearch, type CommonsClip } from './commons';
 import { titleSimilarity, TITLE_SIM_THRESHOLD } from '../candidates/dedupe';
 
@@ -142,8 +142,8 @@ ${haveAlready.length ? `- 이미 있는 소재와 같으면 탈락 (같은 음�
 JSON만 출력: {"picks": [번호, ...]}  (재밌는 순)` });
     const msg = await this.client.messages.create({ model: MODEL, max_tokens: 300, messages: [{ role: 'user', content }] });
     const text = msg.content[0]?.type === 'text' ? msg.content[0].text : '';
-    const m = text.match(/\{[\s\S]*\}/);
-    const picks: unknown[] = m ? (JSON.parse(m[0]).picks ?? []) : [];
+    let picks: unknown[] = [];
+    try { picks = JSON.parse(extractJson(text, '{')).picks ?? []; } catch { /* 선택 실패 → 빈 목록 */ }
     return [...new Set(picks.map(Number).filter((i) => Number.isInteger(i) && i >= 0 && i < pool.length))].slice(0, n);
   }
 
