@@ -118,7 +118,7 @@ export class WorldContentService {
   }
 
   // 해외 유튜브 후보 고르기 — 썸네일·제목을 보고 "쇼츠로 재밌을" 것만, 서로 다른 소재로 최대 n개 (12/03: 재미없음·중복 피드백)
-  async rankCandidates(pool: { title: string; channelTitle: string; views: number; thumb: { b64: string; mime: 'image/jpeg' | 'image/png' } | null }[], n: number): Promise<number[]> {
+  async rankCandidates(pool: { title: string; channelTitle: string; views: number; thumb: { b64: string; mime: 'image/jpeg' | 'image/png' } | null }[], n: number, haveAlready: string[] = []): Promise<number[]> {
     const content: Anthropic.MessageParam['content'] = [];
     pool.forEach((p, i) => {
       content.push({ type: 'text', text: `[${i}] ${p.title} — ${p.channelTitle}, 조회수 ${p.views.toLocaleString()}` });
@@ -130,6 +130,8 @@ export class WorldContentService {
 - 한국 시청자가 첫 2초에 멈춰서 끝까지 볼 만큼 **재밌거나 신기하거나 "어떻게 저래?" 싶은** 것 우선
 - **서로 다른 소재**만 (같은 축제·같은 동물·같은 음식 등 비슷한 건 1개만)
 - 탈락: 뉴스·인터뷰·말로만 하는 영상, 화면만 봐서는 뭔지 모르는 것, 자극적·위험·혐오 장면, 단순 브이로그
+- 탈락: **남의 영상을 모아 올리는 채널** (채널명이 WTF·Daily·Viral·Clips·Best of·Compilation·Moments·Unexpected 류이거나 여러 출처 짜깁기로 보이는 것) — 원작자가 아니라 허락받아도 효력 없음
+${haveAlready.length ? `- 이미 있는 소재와 같으면 탈락 (같은 음식·같은 동물·같은 축제 등): ${haveAlready.slice(0, 40).join(' / ')}` : ''}
 - 쓸 만한 게 적으면 적게 골라도 됨
 
 JSON만 출력: {"picks": [번호, ...]}  (재밌는 순)` });

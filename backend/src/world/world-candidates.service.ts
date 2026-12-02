@@ -73,7 +73,13 @@ export class WorldCandidatesService {
 
     // 2. Claude가 재밌고 서로 다른 소재로 선택 (같은 검색어에서 2개는 금지)
     const thumbs = await Promise.all(pool.map((v) => (v.thumb ? this.content.fetchImage(v.thumb).catch(() => null) : null)));
-    const ranked = await this.content.rankCandidates(pool.map((v, i) => ({ title: v.title, channelTitle: v.channelTitle, views: v.views, thumb: thumbs[i] })), limit);
+    // 이미 대기 중인 후보 소재도 알려줘서 같은 소재(예: 터키 아이스크림 재등장) 방지
+    const pending = await this.prisma.worldCandidate.findMany({ where: { status: { in: ['PENDING', 'MAKING'] } }, select: { title: true, draftTitle: true } });
+    const ranked = await this.content.rankCandidates(
+      pool.map((v, i) => ({ title: v.title, channelTitle: v.channelTitle, views: v.views, thumb: thumbs[i] })),
+      limit,
+      [...pending.map((p) => p.draftTitle ?? p.title), ...uploaded.map((u) => u.title)],
+    );
     const picked: number[] = [];
     for (const i of ranked) if (!picked.some((j) => pool[j].kw === pool[i].kw)) picked.push(i);
 
@@ -107,7 +113,7 @@ export class WorldCandidatesService {
     if (/^(0|false|off)$/i.test(this.config.get<string>('WORLD_AUTO_UPLOAD') ?? '')) return;
     const next = await this.prisma.worldCandidate.findFirst({
       where: { permitted: true, status: { in: ['PENDING', 'FAILED'] } },
-      orderBy: { updatedAt: 'asc' },
+      orderBy: { permittedAt: 'asc' },
     });
     if (next) await this.upload(next.id);
     else await this.world.run();
@@ -135,8 +141,14 @@ export class WorldCandidatesService {
 
   // 대시보드에서 허락 체크·초안 수정
   async update(id: string, body: { permitted?: boolean; draftTitle?: string; draftScript?: string }) {
-    const data: { permitted?: boolean; draftTitle?: string; draftScript?: string } = {};
-    if (typeof body.permitted === 'boolean') data.permitted = body.permitted;
+    const data: { permitted?: boolean; permittedAt?: Date | null; draftTitle?: string; draftScript?: string } = {};
+    if (typeof body.permitted === 'boolean') {
+      const cur = await this.prisma.worldCandidate.findUnique({ where: { id }, select: { permitted: true } });
+      data.permitted = body.permitted;
+      // 순서 = 처음 체크한 시각 (이미 체크된 걸 다시 체크해도 순서 유지)
+      if (body.permitted && !cur?.permitted) data.permittedAt = new Date();
+      if (!body.permitted) data.permittedAt = null;
+    }
     if (typeof body.draftTitle === 'string') data.draftTitle = body.draftTitle.trim().slice(0, 60);
     if (typeof body.draftScript === 'string') data.draftScript = body.draftScript.trim();
     return this.prisma.worldCandidate.update({ where: { id }, data });
@@ -159,7 +171,7 @@ export class WorldCandidatesService {
 
   async queuePosition(id: string): Promise<number> {
     const q = await this.prisma.worldCandidate.findMany({
-      where: { permitted: true, status: { in: ['PENDING', 'FAILED'] } }, orderBy: { updatedAt: 'asc' }, select: { id: true },
+      where: { permitted: true, status: { in: ['PENDING', 'FAILED'] } }, orderBy: { permittedAt: 'asc' }, select: { id: true },
     });
     return q.findIndex((x) => x.id === id) + 1;
   }

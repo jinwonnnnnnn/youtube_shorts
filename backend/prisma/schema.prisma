@@ -80,6 +80,7 @@ model WorldCandidate {
   draftDescription String?
   draftTags    String[] @default([])
   permitted    Boolean  @default(false) // 원작자 허락 받음 (사용자 체크)
+  permittedAt  DateTime? // 체크한 시각 — 19:00 업로드 순서
   status       String   @default("PENDING")
   uploadUrl    String?
   error        String?
