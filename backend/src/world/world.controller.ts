@@ -36,6 +36,12 @@ export class WorldController {
     return this.candidates.update(id, body ?? {});
   }
 
+  // 예약 순서 변경 {ids: [...]} — 첫 번째가 다음 19:00
+  @Post('queue')
+  reorder(@Body() body: { ids: string[] }) {
+    return this.candidates.reorder(Array.isArray(body?.ids) ? body.ids.filter((x) => typeof x === 'string') : []);
+  }
+
   // 지금 바로 업로드 (허락 체크된 후보만)
   @Post('candidates/:id/upload')
   upload(@Param('id') id: string) {
@@ -56,13 +62,13 @@ export class WorldController {
     const c = await this.candidates.findOne(id);
     if (!c) return page('없음', '<h1>후보를 찾을 수 없어요</h1>');
     const permit = action === 'permit';
-    return page(permit ? '허락받음 체크' : '후보 제외', `
+    return page(permit ? '업로드 예약' : '후보 제외', `
       ${c.thumbnailUrl ? `<img src="${esc(c.thumbnailUrl)}" alt="">` : ''}
       <h1>${esc(c.draftTitle ?? c.title)}</h1>
       <p>원본: <a href="${esc(c.videoUrl)}">${esc(c.title)}</a><br>원작자: <a href="${esc(c.channelUrl)}">${esc(c.channelTitle)}</a></p>
       ${c.draftScript ? `<p>대본 초안: ${esc(c.draftScript)}</p>` : ''}
       <form method="post" action="/world/c/${esc(id)}/${action}?t=${esc(t)}">
-        <button class="${permit ? '' : 'r'}">${permit ? '✅ 원작자 허락받았어요' : '이 후보 제외하기'}</button>
+        <button class="${permit ? '' : 'r'}">${permit ? '📅 허락받았어요 → 업로드 예약' : '이 후보 제외하기'}</button>
       </form>`);
   }
 
@@ -76,6 +82,6 @@ export class WorldController {
     }
     await this.candidates.update(id, { permitted: true });
     const n = await this.candidates.queuePosition(id);
-    return page('체크 완료', `<h1>✅ 허락받음 체크 완료</h1><p>매일 19:00에 하나씩 올라가요. 대기 순서: <b>${n}번째</b>${n === 1 ? ' (오늘 19:00)' : ''}.</p><p>제목·대본은 대시보드 → 어라운드월드 → 콘텐츠 승인에서 고칠 수 있어요.</p>`);
+    return page('예약 완료', `<h1>📅 업로드 예약 완료</h1><p>매일 19:00에 하나씩 올라가요. 예약 순서: <b>${n}번째</b>.</p><p>순서 변경·제목·대본 수정은 대시보드 → 어라운드월드 → 콘텐츠 승인에서 할 수 있어요.</p>`);
   }
 }

@@ -10,6 +10,9 @@ export const CHANNELS: { id: ChannelId; name: string; desc: string; schedule: st
 
 const KEY = 'shorts.channel';
 const initial = (): ChannelId => {
+  // ?channel=world 링크로 바로 열기 (Discord 알림 등)
+  const q = new URLSearchParams(window.location.search).get('channel');
+  if (q === 'world' || q === 'main') return q;
   try {
     const v = localStorage.getItem(KEY);
     return v === 'world' ? 'world' : 'main';

@@ -5,7 +5,7 @@ import type { StoryCandidate } from '../types/candidate';
 export type WorldCandidate = {
   id: string; videoUrl: string; title: string; channelTitle: string; channelUrl: string; thumbnailUrl: string | null;
   views: number; status: 'PENDING' | 'MAKING' | 'USED' | 'FAILED' | 'REJECTED'; uploadUrl: string | null; error: string | null; createdAt: string;
-  draftTitle: string | null; draftScript: string | null; permitted: boolean;
+  draftTitle: string | null; draftScript: string | null; permitted: boolean; permittedAt: string | null; keyword: string | null;
 };
 
 const client = axios.create({ baseURL: import.meta.env.VITE_API_URL ?? '/api' });
@@ -42,6 +42,7 @@ export const api = {
     upload: (id: string) =>
       client.post<{ success: boolean; url?: string; error?: string }>(`/world/candidates/${id}/upload`, null, { timeout: 10 * 60_000 }).then((r) => r.data),
     reject: (id: string) => client.post(`/world/candidates/${id}/reject`).then((r) => r.data),
+    reorder: (ids: string[]) => client.post('/world/queue', { ids }).then((r) => r.data),
   },
   scheduler: {
     trigger: () => client.post<{ success: boolean; uploadId?: string; error?: string }>('/scheduler/trigger').then((r) => r.data),

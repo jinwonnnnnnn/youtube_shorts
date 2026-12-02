@@ -154,6 +154,15 @@ export class WorldCandidatesService {
     return this.prisma.worldCandidate.update({ where: { id }, data });
   }
 
+  // 예약 순서 변경 — ids 순서대로 permittedAt을 다시 매김 (19:00 업로드 순서)
+  async reorder(ids: string[]): Promise<{ ok: boolean }> {
+    const base = Date.now() - ids.length * 1000; // 나중에 새로 예약한 건 이 뒤로
+    for (let i = 0; i < ids.length; i++) {
+      await this.prisma.worldCandidate.updateMany({ where: { id: ids[i], permitted: true }, data: { permittedAt: new Date(base + i * 1000) } });
+    }
+    return { ok: true };
+  }
+
   async reject(id: string) {
     return this.prisma.worldCandidate.update({ where: { id }, data: { status: 'REJECTED' } });
   }
@@ -190,7 +199,8 @@ export class WorldCandidatesService {
     const webhookUrl = this.config.get<string>('DISCORD_WEBHOOK_URL');
     if (!webhookUrl) return;
     const list = await this.prisma.worldCandidate.findMany({ where: { id: { in: ids } }, orderBy: { createdAt: 'asc' } });
-    const fmt = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000) / 10}만` : n.toLocaleString());
+    const fmt = (n: number) =>
+      n >= 100_000_000 ? `${Math.round(n / 10_000_000) / 10}억` : n >= 10_000 ? `${Math.round(n / 10_000).toLocaleString()}만` : n.toLocaleString();
     const embeds = list.slice(0, 10).map((c, i) => ({
       title: `${i + 1}. ${c.draftTitle ?? c.title}`.slice(0, 250),
       url: c.videoUrl,
@@ -198,13 +208,13 @@ export class WorldCandidatesService {
         `원본: ${c.title.slice(0, 120)} · 조회수 ${fmt(c.views)}`,
         `원작자: [${c.channelTitle}](${c.channelUrl}) ← DM으로 허락 요청`,
         c.draftScript ? `\n대본 초안: ${c.draftScript.slice(0, 300)}` : '',
-        `\n**[✅ 허락받음 체크](${PUBLIC_BASE}/world/c/${c.id}/permit?t=${this.token(c.id, 'permit')})** · [제외](${PUBLIC_BASE}/world/c/${c.id}/reject?t=${this.token(c.id, 'reject')})`,
+        `\n**[📅 허락받음 → 업로드 예약](${PUBLIC_BASE}/world/c/${c.id}/permit?t=${this.token(c.id, 'permit')})** · [제외](${PUBLIC_BASE}/world/c/${c.id}/reject?t=${this.token(c.id, 'reject')})`,
       ].filter(Boolean).join('\n').slice(0, 4000),
       thumbnail: c.thumbnailUrl ? { url: c.thumbnailUrl } : undefined,
       color: 0x3987e5,
     }));
     await this.postDiscord({
-      content: `🌍 **${CHANNELS.world.name} 후보 ${list.length}개** — 원작자에게 허락받으면 "허락받음 체크"를 눌러주세요. 체크된 영상은 19:00에 하나씩 올라가요.`,
+      content: `🌍 **${CHANNELS.world.name} 후보 ${list.length}개** — 원작자에게 허락받으면 "업로드 예약"을 눌러주세요. 예약한 순서대로 매일 19:00에 하나씩 올라가요.`,
       embeds,
     });
   }

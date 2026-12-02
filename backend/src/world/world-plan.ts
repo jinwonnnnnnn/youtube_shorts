@@ -18,16 +18,18 @@ const jsonOf = (text: string, open: '{' | '[') => {
 };
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
-// 어라운드월드 주제 풀 (12/01 사용자 요청: "신기한 장면"보다 포괄적으로, 요일 고정 대신 무작위)
-// 레퍼런스(임팩트파일) 재생목록의 실제 축: 제조 과정·발명·자연·해외 문화 + 확장
+// 어라운드월드 주제 풀 — 12/03 레퍼런스(임팩트파일) 실제 조회수 기반으로 재구성
+// 잘 된 것(100만~600만): 정체 미스터리·바다 생물·보는 맛 있는 손작업·"왜 굳이" 관습·생활 꿀템·"사실은 ~"·한국과 비교
+// 약했던 것(1~2만): 설명형 과학·기계 원리 → 과학·우주 단독 주제 제외
 export const WORLD_TOPICS: { name: string; hint: string }[] = [
-  { name: '제조·공정', hint: '물건이 만들어지는 과정, 공장 라인, 전통 공예·장인 기술 (예: silk reeling, glassblowing, how pencils are made)' },
-  { name: '발명·기계', hint: '기발한 도구·제품, 오래된 자동 기계, 공학 원리 (예: mechanical automaton, hydraulic press, leak repair clamp)' },
-  { name: '자연·동물', hint: '동물 행동, 자연·날씨·지질 현상 (예: bait ball fish, starling murmuration, volcanic lightning)' },
-  { name: '과학·우주', hint: '눈으로 보이는 과학 원리·실험, 우주 (예: non newtonian fluid, ferrofluid, rocket launch)' },
-  { name: '해외 문화·생활', hint: '나라별 관습·축제·생활 방식·직업 (예: thatched roof england, japanese festival, ukrainian grass mat)' },
-  { name: '음식', hint: '해외 음식이 만들어지는 과정·독특한 식문화 (예: hand pulled noodles, cheese wheel making, street food)' },
-  { name: '건축·도시·교통', hint: '독특한 건물·구조물·인프라·탈것 (예: dry stone wall, floating village, cable car)' },
+  { name: '정체 미스터리', hint: '"이게 뭐지?" 싶은 물체·생물·현상의 정체 (예: whale placenta floating, strange sea creature found, mysterious object beach)' },
+  { name: '바다·동물 행동', hint: '바다 생물·동물의 이해 안 되는 행동 (예: bait ball fish, octopus camouflage, crab molting)' },
+  { name: '손작업·장인', hint: '보는 맛 있는 손작업·전통 공예 과정 (예: grass mat weaving, dry stone wall building, reed thatching roof)' },
+  { name: '왜 굳이 관습', hint: '해외의 상식과 다른 관습·직업·금지된 전통 (예: oiran walk, old stones reuse, unusual job)' },
+  { name: '생활 꿀템·발명', hint: '처음 보는 기발한 도구·응급 제품·시공 기술 (예: leak repair patch, stamped concrete, clever kitchen tool)' },
+  { name: '보이는 것과 다름', hint: '보이는 것과 실제가 다른 것, 착시·위장 (예: concrete that looks like brick, fake food display making, camouflage)' },
+  { name: '한국과 다른 해외 생활', hint: '한국엔 없거나 사라졌는데 해외엔 있는 것 (예: thatched cottage england, frogs in vineyard, rural life abroad)' },
+  { name: '해외 음식 과정', hint: '해외 음식·식재료가 만들어지는 신기한 과정 (예: hand pulled noodles, cheese wheel, salt harvesting)' },
 ];
 
 // 이번 실행에 쓸 주제 n개 — 매번 무작위 (rand 주입 가능: 테스트용)
