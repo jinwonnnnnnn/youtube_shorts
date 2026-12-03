@@ -68,7 +68,7 @@ STYLE_PRESETS['lineart-face-dark'] = STYLE_PRESETS['lineart-face'];
 export class IllustrationService {
   private readonly logger = new Logger(IllustrationService.name);
   private readonly apiKey: string | null;
-  // gpt-image-1.5 기본 (gpt-image-1은 OpenAI에서 퇴역됨), 환경변수로 전환 가능
+  // gpt-image-2 기본 — 12/03 gpt-image-1.5 퇴역("does not exist")으로 일러스트 전부 실패 → 다크 테마 폴백됨. 환경변수로 전환 가능
   private readonly model: string;
   private readonly quality: string;
   // 운영 그림체 — 11/25 색 선화(lineart-color-inv) 전면 채택 (사용자 결정). 이전: 11/20 파스텔(cute) 복귀: 선화 3연속 급락(78·249·45뷰 vs 파스텔 922~1,356). 실험은 ILLUSTRATION_STYLE로 되돌리기: fly secrets set ILLUSTRATION_STYLE=cute
@@ -76,7 +76,7 @@ export class IllustrationService {
 
   constructor(private readonly config: ConfigService) {
     this.apiKey = config.get('OPENAI_API_KEY') ?? null;
-    this.model = config.get('OPENAI_IMAGE_MODEL', 'gpt-image-1.5');
+    this.model = config.get('OPENAI_IMAGE_MODEL', 'gpt-image-2');
     // gpt-image-1 비용/품질 균형 (low/medium/high) — 웹툰엔 medium 충분
     this.quality = config.get('OPENAI_IMAGE_QUALITY', 'medium');
     const style = config.get<string>('ILLUSTRATION_STYLE', 'lineart-color-inv');

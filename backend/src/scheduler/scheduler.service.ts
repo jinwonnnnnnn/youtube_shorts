@@ -279,6 +279,13 @@ export class SchedulerService {
       });
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.VIDEO_ASSEMBLED, { videoPath, visualStyle: this.video.lastVisualStyle });
       this.agentEvents.emit('production', 'done', '영상 조립 완료! YouTube 업로드 중...', { category: generated.category });
+      // 일러스트 실패로 다크 테마 폴백되면 알림 (업로드는 계속) — 12/03 이미지 모델 퇴역을 아무도 몰랐음
+      if (this.video.lastIllustrationError) {
+        const e = this.video.lastIllustrationError;
+        const hint = /does not exist|model/i.test(e) ? '\n\n→ OpenAI 이미지 모델 변경 필요 (`OPENAI_IMAGE_MODEL`)'
+          : /billing|quota|insufficient|credit/i.test(e) ? '\n\n💳 OpenAI 크레딧 확인 필요' : '';
+        await this.sendDiscordEmbed({ title: `⚠️ ${CHANNELS.main.name} 일러스트 실패 — 다크 테마로 업로드됨`, description: e.slice(0, 1200) + hint, color: 0xffaa33 });
+      }
 
       // ── 수익화연구자 에이전트 ──
       this.agentEvents.emit('monetization', 'working', `쿠팡 링크 삽입 중 [${generated.category}]...`, { category: generated.category });

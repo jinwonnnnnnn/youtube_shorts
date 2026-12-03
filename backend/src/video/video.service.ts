@@ -38,6 +38,8 @@ export class VideoService {
 
   // 직전 assemble에서 실제 사용한 비주얼 (일러스트 스타일 / pexels / dark-theme 폴백) — 업로드 기록·실험 비교용
   lastVisualStyle = 'unknown';
+  // 직전 assemble에서 일러스트가 실패했으면 그 이유 (스케줄러가 Discord로 알림 — 12/03 모델 퇴역을 조용히 넘긴 사고)
+  lastIllustrationError: string | null = null;
 
   async assemble(options: VideoAssembleOptions): Promise<string> {
     const { audioPath, vttPath, title, category, uploadId, pexelsQuery, script, musicPath, scenePrompts } = options;
@@ -72,6 +74,7 @@ export class VideoService {
 
     // 2z. AI 일러스트 배경 (스토리 카테고리 + OpenAI 키 + 장면 프롬프트 존재 시)
     const illStyle = this.illustration.pickStyle(); // 영상 내 컷은 모두 같은 그림체
+    this.lastIllustrationError = null;
     const illustrations = isStoryCategory && this.illustration.enabled && scenePrompts && scenePrompts.length > 0
       ? await this.generateIllustrations(scenePrompts, uploadId, illStyle)
       : [];
@@ -408,7 +411,8 @@ export class VideoService {
       );
       return results;
     } catch (e) {
-      this.logger.warn(`AI 일러스트 생성 실패, 다크 테마로 폴백: ${e instanceof Error ? e.message : String(e)}`);
+      this.lastIllustrationError = e instanceof Error ? e.message : String(e);
+      this.logger.warn(`AI 일러스트 생성 실패, 다크 테마로 폴백: ${this.lastIllustrationError}`);
       return [];
     }
   }
