@@ -7,4 +7,5 @@ export function parseTikTokVideoUrl(url: string): { handle: string; videoId: str
 }
 
 // 언론·방송·브랜드 계정 — 원작 허락이 어렵고 유튜브에도 올림
-export const MEDIA_HANDLE = /news|tv$|^tv|times|post|daily|yahoo|bbc|cnn|abc|nbc|cbs|fox|nypost|ladbible|unilad|dailymail|insider|natgeo|nationalgeographic|discovery|smithsonian|viralhog|jukin|newsflare|storyful/i;
+// AI 생성 영상 계정도 제외 (실제 장면이 아님 — 12/05 viralaiscenes)
+export const MEDIA_HANDLE = /(^|[._])ai([._]|$)|aiscene|aivideo|aiart|news|tv$|^tv|times|post|daily|yahoo|bbc|cnn|abc|nbc|cbs|fox|nypost|ladbible|unilad|dailymail|insider|natgeo|nationalgeographic|discovery|smithsonian|viralhog|jukin|newsflare|storyful/i;

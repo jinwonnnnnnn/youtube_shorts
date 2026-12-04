@@ -234,9 +234,13 @@ export class WorldCandidatesService {
     );
 
     const created: string[] = [];
+    const usedVia = new Set<string>();
     for (const i of ranked) {
       if (created.length >= limit) break;
       const p = pool[i];
+      // 같은 검색어에서 2개 금지 (12/05 첫 실행: "알 주머니" 2개)
+      if (p.via.startsWith('구독:') ? false : usedVia.has(p.via)) continue;
+      usedVia.add(p.via);
       // 유튜브에 이미 있으면 제외 (재업로드 판정 → 노출 0)
       const q = `${p.title.replace(/#\S+/g, '').trim().slice(0, 80)} ${p.uploader}`.trim();
       const dup = q ? youtubeDuplicate({ title: p.title, uploader: p.uploader || p.handle }, await this.youtube.searchAny(q, 8), titleSimilarity) : null;
