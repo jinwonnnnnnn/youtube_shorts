@@ -8,6 +8,9 @@ import { YoutubeService } from '../youtube/youtube.service';
 import { CHANNELS } from '../channels';
 import { WorldContentService } from './world-content.service';
 import { WorldService, type WorldResult } from './world.service';
+import { WorldVideoService } from './world-video.service';
+import { sourceOf, youtubeDuplicate } from './source';
+import { titleSimilarity } from '../candidates/dedupe';
 
 // 어라운드월드 후보 (12/01 사용자 요청)
 // 매일 09:00 KST: 해외 유튜브 인기 쇼츠 검색 → 공개 정보(썸네일·원제목·설명)로 한국어 제목·대본 초안 → Discord로 알림
@@ -27,15 +30,19 @@ export class WorldCandidatesService {
     private readonly youtube: YoutubeService,
     private readonly content: WorldContentService,
     private readonly world: WorldService,
+    private readonly worldVideo: WorldVideoService,
   ) {}
 
   list() {
     return this.prisma.worldCandidate.findMany({ orderBy: [{ createdAt: 'desc' }], take: 60 });
   }
 
-  // ─── 후보 찾기 + 초안 + Discord 알림 — 매일 09:00 KST (= 00:00 UTC) ───
+  // ─── 유튜브 후보 자동 찾기 — 12/05부터 기본 꺼짐 ───
+  // 유튜브에 있는 영상은 재업로드로 판정돼 노출 0(12/03·12/04) → 틱톡·인스타·더우인 링크를 직접 등록(addByUrl)하는 방식으로 전환
+  // 다시 켜기: fly secrets set WORLD_YT_DISCOVER=on
   @Cron('0 0 * * *', { timeZone: 'UTC' })
   async scheduledDiscover() {
+    if (!/^(1|true|on)$/i.test(this.config.get<string>('WORLD_YT_DISCOVER') ?? '')) return;
     await this.discover().catch(async (e) => {
       this.logger.warn(`[world] 후보 찾기 실패: ${e.message}`);
       await this.alert('⚠️ 어라운드월드 후보 찾기 실패', e.message);
@@ -152,6 +159,41 @@ export class WorldCandidatesService {
     if (typeof body.draftTitle === 'string') data.draftTitle = body.draftTitle.trim().slice(0, 60);
     if (typeof body.draftScript === 'string') data.draftScript = body.draftScript.trim();
     return this.prisma.worldCandidate.update({ where: { id }, data });
+  }
+
+  // ─── 링크로 후보 추가 (틱톡·인스타·더우인 등 유튜브 밖 원본) ───
+  // 메타데이터·썸네일로 한국어 초안 + 같은 영상이 유튜브에 이미 있는지 확인(있으면 경고)
+  async addByUrl(url: string, note?: string): Promise<{ ok: boolean; error?: string; id?: string; riskNote?: string | null }> {
+    const src = sourceOf(url);
+    if (src === 'youtube') return { ok: false, error: '유튜브 영상은 재업로드로 판정돼 노출되지 않아요 — 틱톡·인스타·더우인 링크를 넣어주세요' };
+    let meta: Awaited<ReturnType<WorldVideoService['probe']>>;
+    try {
+      meta = await this.worldVideo.probe(url);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      return { ok: false, error: src === 'instagram' && /login|cookie|rate/i.test(msg) ? '인스타그램이 로그인을 요구해 영상 정보를 못 가져왔어요 (틱톡·더우인 링크는 가능)' : `영상 정보를 못 가져왔어요: ${msg.slice(-200)}` };
+    }
+    const videoUrl = meta.webpageUrl || url;
+    if (await this.prisma.worldCandidate.findUnique({ where: { videoUrl } })) return { ok: false, error: '이미 등록된 영상이에요' };
+
+    // 유튜브 중복 확인: 원제목·크리에이터로 검색
+    const q = `${meta.title.replace(/#\S+/g, '').trim().slice(0, 80)} ${meta.uploader}`.trim();
+    const dup = q ? youtubeDuplicate({ title: meta.title, uploader: meta.uploader }, await this.youtube.searchAny(q), titleSimilarity) : null;
+    const riskNote = dup ? `유튜브에 이미 있을 수 있어요 (${dup.reason}): ${dup.channelTitle} — ${dup.url}` : null;
+
+    const uploaded = await this.prisma.upload.findMany({ where: { channel: 'world' }, select: { title: true } });
+    const thumb = meta.thumbnail ? await this.content.fetchImage(meta.thumbnail).catch(() => null) : null;
+    const draft = await this.content.draftFromMeta(thumb, { title: meta.title, description: [meta.description, note].filter(Boolean).join('\n') }, uploaded.map((u) => u.title)).catch(() => null);
+    const c = await this.prisma.worldCandidate.create({
+      data: {
+        videoUrl, title: meta.title || '(제목 없음)', channelTitle: meta.uploader || src, channelUrl: meta.uploaderUrl,
+        thumbnailUrl: meta.thumbnail || null, views: meta.views, keyword: note ? `직접 추가: ${note.slice(0, 40)}` : '직접 추가',
+        sourceDescription: meta.description, source: src, riskNote,
+        draftTitle: draft?.title, draftScript: draft?.script, draftDescription: draft?.description, draftTags: draft?.tags ?? [],
+      },
+    });
+    this.logger.log(`[world] 링크 후보 추가 (${src}): "${meta.title}"${riskNote ? ' ⚠️ 유튜브 중복 의심' : ''}`);
+    return { ok: true, id: c.id, riskNote };
   }
 
   // 초안이 없는 대기 후보에 초안 다시 쓰기 (초안 실패분 복구)

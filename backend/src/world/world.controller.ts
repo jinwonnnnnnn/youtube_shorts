@@ -36,6 +36,12 @@ export class WorldController {
     return this.candidates.update(id, body ?? {});
   }
 
+  // 링크로 후보 추가 {url, note?} — 틱톡·인스타·더우인 (유튜브 링크는 거부)
+  @Post('candidates/add')
+  add(@Body() body: { url: string; note?: string }) {
+    return this.candidates.addByUrl(String(body?.url ?? '').trim(), body?.note);
+  }
+
   // 초안 없는 후보 초안 다시 쓰기
   @Post('candidates/redraft')
   redraft() {

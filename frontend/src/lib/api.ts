@@ -5,7 +5,7 @@ import type { StoryCandidate } from '../types/candidate';
 export type WorldCandidate = {
   id: string; videoUrl: string; title: string; channelTitle: string; channelUrl: string; thumbnailUrl: string | null;
   views: number; status: 'PENDING' | 'MAKING' | 'USED' | 'FAILED' | 'REJECTED'; uploadUrl: string | null; error: string | null; createdAt: string;
-  draftTitle: string | null; draftScript: string | null; permitted: boolean; permittedAt: string | null; keyword: string | null;
+  draftTitle: string | null; draftScript: string | null; permitted: boolean; permittedAt: string | null; keyword: string | null; source: string | null; riskNote: string | null;
 };
 
 const client = axios.create({ baseURL: import.meta.env.VITE_API_URL ?? '/api' });
@@ -43,6 +43,9 @@ export const api = {
       client.post<{ success: boolean; url?: string; error?: string }>(`/world/candidates/${id}/upload`, null, { timeout: 10 * 60_000 }).then((r) => r.data),
     reject: (id: string) => client.post(`/world/candidates/${id}/reject`).then((r) => r.data),
     reorder: (ids: string[]) => client.post('/world/queue', { ids }).then((r) => r.data),
+    // 영상 정보 확인·유튜브 중복 검색·초안 작성까지 수십 초
+    add: (url: string, note?: string) =>
+      client.post<{ ok: boolean; error?: string; id?: string; riskNote?: string | null }>('/world/candidates/add', { url, note }, { timeout: 3 * 60_000 }).then((r) => r.data),
   },
   scheduler: {
     trigger: () => client.post<{ success: boolean; uploadId?: string; error?: string }>('/scheduler/trigger').then((r) => r.data),

@@ -116,6 +116,23 @@ export class WorldVideoService {
       width: Number(j.streams?.[0]?.width ?? 0), height: Number(j.streams?.[0]?.height ?? 0) };
   }
 
+  // 링크 메타데이터만 (영상은 받지 않음) — 틱톡·인스타·더우인 등, 후보 등록용
+  async probe(url: string): Promise<{ title: string; description: string; uploader: string; uploaderUrl: string; views: number; thumbnail: string; duration: number; webpageUrl: string }> {
+    const out = await this.run('yt-dlp', ['--no-playlist', '--no-warnings', '--skip-download', '--dump-json', url], 60_000);
+    const j = JSON.parse(out.trim().split('\n').pop() ?? '{}');
+    const uploader = String(j.uploader ?? j.channel ?? j.uploader_id ?? '');
+    return {
+      title: String(j.title ?? j.description ?? '').slice(0, 200),
+      description: String(j.description ?? '').slice(0, 500),
+      uploader,
+      uploaderUrl: String(j.uploader_url ?? j.channel_url ?? (j.extractor_key === 'TikTok' && uploader ? `https://www.tiktok.com/@${uploader}` : url)),
+      views: Number(j.view_count ?? 0),
+      thumbnail: String(j.thumbnail ?? ''),
+      duration: Math.round(Number(j.duration ?? 0)),
+      webpageUrl: String(j.webpage_url ?? url),
+    };
+  }
+
   // 대본 작성용 장면 프레임 (영상 전체에서 고르게 n장, 가로 512px JPEG)
   async frames(file: string, duration: number, n = 5): Promise<Buffer[]> {
     const out: Buffer[] = [];

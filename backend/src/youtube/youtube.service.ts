@@ -173,6 +173,19 @@ export class YoutubeService {
     }
   }
 
+  // 재업로드 위험 확인용 — 같은 영상이 유튜브에 이미 있는지 (제한 없이 관련도순)
+  async searchAny(query: string, maxResults = 10): Promise<{ title: string; channelTitle: string; url: string }[]> {
+    try {
+      const res = await this.youtube.search.list({ part: ['snippet'], q: query, type: ['video'], maxResults });
+      return (res.data.items ?? []).filter((i) => i.id?.videoId).map((i) => ({
+        title: i.snippet?.title ?? '', channelTitle: i.snippet?.channelTitle ?? '', url: `https://www.youtube.com/watch?v=${i.id!.videoId}`,
+      }));
+    } catch (err) {
+      this.logger.warn(`유튜브 중복 검색 실패 (${query}): ${err instanceof Error ? err.message : String(err)}`);
+      return [];
+    }
+  }
+
   // 어라운드월드 후보 — 해외(비한국) 쇼츠만: 영어권 검색 + 한글 제목·한국 채널 제외, 조회수순
   async searchForeignShorts(query: string, maxResults = 15): Promise<{ id: string; title: string; description: string; channelTitle: string; channelId: string; views: number; subscribers: number; thumb: string }[]> {
     try {

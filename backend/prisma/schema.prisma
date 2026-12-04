@@ -81,6 +81,8 @@ model WorldCandidate {
   draftTags    String[] @default([])
   permitted    Boolean  @default(false) // 원작자 허락 받음 (사용자 체크)
   permittedAt  DateTime? // 체크한 시각 — 19:00 업로드 순서
+  source       String?   // tiktok / instagram / douyin / youtube / 기타 도메인
+  riskNote     String?   // 유튜브 재업로드 판정 위험 등 경고 (대시보드 표시)
   status       String   @default("PENDING")
   uploadUrl    String?
   error        String?

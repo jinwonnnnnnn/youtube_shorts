@@ -4,6 +4,46 @@ import { api, type WorldCandidate } from '../lib/api';
 
 // 어라운드월드 — 위: 업로드 예약 큐(날짜·순서 조정·취소), 아래: 후보(초안 확인·수정 → 허락받고 예약)
 // 매일 19:00 KST 예약 1번이 올라가고, 예약이 없으면 커먼즈 무료 영상
+const SOURCE_LABEL: Record<string, string> = { tiktok: '틱톡', instagram: '인스타', douyin: '더우인', youtube: '유튜브', other: '기타' };
+
+function Risk({ text }: { text: string }) {
+  const [msg, link] = text.split(' — ');
+  return (
+    <p className="text-xs text-amber-300 bg-amber-950/40 border border-amber-900/60 rounded-lg px-2.5 py-1.5">
+      ⚠️ {msg}{link && <> — <a href={link} target="_blank" rel="noreferrer" className="underline">확인</a></>}
+    </p>
+  );
+}
+
+// 틱톡·인스타·더우인 링크로 후보 추가 (유튜브에 없는 원본이어야 노출됨)
+function AddByLink({ onAdded }: { onAdded: () => void }) {
+  const [url, setUrl] = useState('');
+  const [note, setNote] = useState('');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const add = useMutation({
+    mutationFn: () => api.world.add(url.trim(), note.trim() || undefined),
+    onSuccess: (r) => {
+      setMsg(r.ok ? { ok: true, text: r.riskNote ? `추가했어요. 다만 ⚠️ ${r.riskNote.split(' — ')[0]}` : '추가했어요 — 아래에서 초안 확인 후 예약하세요' } : { ok: false, text: r.error ?? '실패' });
+      if (r.ok) { setUrl(''); setNote(''); onAdded(); }
+    },
+    onError: (e) => setMsg({ ok: false, text: e instanceof Error ? e.message : '요청 실패' }),
+  });
+  const input = 'bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-zinc-500';
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (url.trim()) add.mutate(); }} className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2">
+      <p className="text-xs text-zinc-400">틱톡·인스타·더우인에서 본 영상 링크를 넣으면 초안을 만들어 후보에 넣어요. <b className="text-zinc-300">유튜브에 이미 있는 영상은 재업로드로 판정돼 노출이 안 돼요</b> — 있으면 경고해 드려요.</p>
+      <div className="flex flex-col sm:flex-row gap-2">
+        <input className={`${input} flex-1`} type="url" required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.tiktok.com/@…/video/…" />
+        <input className={`${input} sm:w-56`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="메모 (선택: 무슨 영상인지)" />
+        <button disabled={add.isPending || !url.trim()} className="px-3 py-1.5 rounded-lg text-sm font-medium bg-zinc-200 text-zinc-900 hover:bg-white disabled:opacity-50">
+          {add.isPending ? '확인 중… (30초)' : '+ 후보 추가'}
+        </button>
+      </div>
+      {msg && <p className={`text-xs ${msg.ok ? 'text-green-400' : 'text-red-400'}`}>{msg.text}</p>}
+    </form>
+  );
+}
+
 const fmtViews = (n: number) =>
   n >= 100_000_000 ? `${Math.round(n / 10_000_000) / 10}억` : n >= 10_000 ? `${Math.round(n / 10_000).toLocaleString()}만` : n.toLocaleString();
 
@@ -51,6 +91,7 @@ function Queue({ queue, onChange }: { queue: WorldCandidate[]; onChange: () => v
               <div className="min-w-0 flex-1">
                 <p className="text-sm text-white truncate">{c.draftTitle ?? c.title}</p>
                 <p className="text-xs text-zinc-500 truncate">{c.channelTitle}{c.status === 'FAILED' && c.error ? ` · ⚠️ 지난번 실패: ${c.error}` : ''}</p>
+                {c.riskNote && <p className="text-xs text-amber-300 truncate">⚠️ {c.riskNote.split(' — ')[0]}</p>}
               </div>
               {c.status !== 'MAKING' && (
                 <div className="flex items-center gap-1 shrink-0">
@@ -94,11 +135,13 @@ function CandidateCard({ c, onChange }: { c: WorldCandidate; onChange: () => voi
           <p className="text-sm text-white font-medium">{c.draftTitle ?? '(초안 없음)'}</p>
           <a href={c.videoUrl} target="_blank" rel="noreferrer" className="block text-xs text-zinc-500 line-clamp-1 hover:underline">원본: {c.title}</a>
           <p className="text-xs text-zinc-500">
+            {c.source && <span className="mr-1.5 px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300">{SOURCE_LABEL[c.source] ?? c.source}</span>}
             {topic && <span className="mr-1.5 px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300">{topic}</span>}
             조회수 {fmtViews(c.views)} · <a href={c.channelUrl} target="_blank" rel="noreferrer" className="text-zinc-300 underline">{c.channelTitle}</a> ← DM
           </p>
         </div>
       </div>
+      {c.riskNote && <Risk text={c.riskNote} />}
       {open && (
         <div className="space-y-2">
           <input className={input} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="제목" />
@@ -128,7 +171,6 @@ export function WorldCandidates() {
     refetchInterval: (q) => ((q.state.data ?? []).some((c) => c.status === 'MAKING') ? 10_000 : 60_000),
   });
   const invalidate = () => qc.invalidateQueries({ queryKey: ['world', 'candidates'] });
-  const discover = useMutation({ mutationFn: api.world.discover, onSuccess: invalidate });
 
   const queue = list
     .filter((c) => c.permitted && ['PENDING', 'FAILED', 'MAKING'].includes(c.status))
@@ -141,15 +183,10 @@ export function WorldCandidates() {
       <Queue queue={queue} onChange={invalidate} />
 
       <section className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold text-zinc-100">🔎 후보 <span className="text-zinc-500 font-normal">· 매일 09:00 새로 찾아 Discord로도 보내요</span></h2>
-          <button onClick={() => discover.mutate()} disabled={discover.isPending}
-            className="shrink-0 px-3 py-1.5 rounded-lg text-xs bg-zinc-800 hover:bg-zinc-700 text-white disabled:opacity-50">
-            {discover.isPending ? '찾는 중… (1~2분)' : '새 후보 찾기'}
-          </button>
-        </div>
+        <h2 className="text-sm font-semibold text-zinc-100">🔎 후보</h2>
+        <AddByLink onAdded={invalidate} />
         {isLoading && <p className="text-sm text-zinc-500">불러오는 중…</p>}
-        {!isLoading && !candidates.length && <p className="text-sm text-zinc-500 bg-zinc-900 border border-zinc-800 rounded-xl p-5">후보가 없어요. "새 후보 찾기"를 눌러주세요.</p>}
+        {!isLoading && !candidates.length && <p className="text-sm text-zinc-500 bg-zinc-900 border border-zinc-800 rounded-xl p-5">후보가 없어요. 위에 틱톡·인스타 링크를 넣어주세요.</p>}
         <div className="grid lg:grid-cols-2 gap-3">
           {candidates.map((c) => <CandidateCard key={`${c.id}:${c.draftTitle}:${c.draftScript}`} c={c} onChange={invalidate} />)}
         </div>
