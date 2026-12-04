@@ -10,6 +10,7 @@ import { WorldContentService } from './world-content.service';
 import { WorldService, type WorldResult } from './world.service';
 import { WorldVideoService } from './world-video.service';
 import { sourceOf, youtubeDuplicate } from './source';
+import { MEDIA_HANDLE, parseTikTokVideoUrl } from './tiktok';
 import { titleSimilarity } from '../candidates/dedupe';
 
 // 어라운드월드 후보 (12/01 사용자 요청)
@@ -42,7 +43,14 @@ export class WorldCandidatesService {
   // 다시 켜기: fly secrets set WORLD_YT_DISCOVER=on
   @Cron('0 0 * * *', { timeZone: 'UTC' })
   async scheduledDiscover() {
-    if (!/^(1|true|on)$/i.test(this.config.get<string>('WORLD_YT_DISCOVER') ?? '')) return;
+    // 12/05~ 기본: 틱톡 자동 후보. 유튜브 후보는 WORLD_YT_DISCOVER=on일 때만 (재업로드 판정 위험)
+    if (!/^(1|true|on)$/i.test(this.config.get<string>('WORLD_YT_DISCOVER') ?? '')) {
+      await this.discoverTikTok().catch(async (e) => {
+        this.logger.warn(`[world] 틱톡 후보 찾기 실패: ${e.message}`);
+        await this.alert('⚠️ 어라운드월드 후보 찾기 실패', e.message);
+      });
+      return;
+    }
     await this.discover().catch(async (e) => {
       this.logger.warn(`[world] 후보 찾기 실패: ${e.message}`);
       await this.alert('⚠️ 어라운드월드 후보 찾기 실패', e.message);
@@ -159,6 +167,144 @@ export class WorldCandidatesService {
     if (typeof body.draftTitle === 'string') data.draftTitle = body.draftTitle.trim().slice(0, 60);
     if (typeof body.draftScript === 'string') data.draftScript = body.draftScript.trim();
     return this.prisma.worldCandidate.update({ where: { id }, data });
+  }
+
+  // ─── 틱톡 자동 후보 (12/05) ───────────────────────────────────────────
+  // ① 주제 검색어로 Brave 검색(site:tiktok.com) → 영상 링크 → 크리에이터 자동 등록
+  // ② 등록된 크리에이터의 최근 영상 확인
+  // → 메타데이터(조회수·썸네일) → Claude가 재밌는 것 선별 → 유튜브에 이미 있으면 제외 → 초안 → 후보 (+ 전체 허락 크리에이터면 자동 예약)
+  async discoverTikTok(limit = 6): Promise<{ added: number; creators: number }> {
+    if (!this.youtube.hasChannel('world')) return { added: 0, creators: 0 };
+    const MIN = 30_000;
+    const existing = await this.prisma.worldCandidate.findMany({ select: { videoUrl: true, title: true, draftTitle: true, keyword: true } });
+    const seen = new Set(existing.map((c) => c.videoUrl.replace(/\?.*$/, '')));
+    const uploaded = await this.prisma.upload.findMany({ where: { channel: 'world' }, select: { title: true } });
+    const avoid = [...uploaded.map((u) => u.title), ...existing.map((c) => c.draftTitle ?? '')].filter(Boolean);
+
+    type Item = { url: string; handle: string; via: string };
+    const items: Item[] = [];
+    const push = (it: Item) => { const k = it.url.replace(/\?.*$/, ''); if (!seen.has(k) && !items.some((x) => x.url === k) && !MEDIA_HANDLE.test(it.handle)) items.push({ ...it, url: k }); };
+
+    // ① 검색
+    const kws = (await this.content.topicKeywords(existing.map((c) => c.title).slice(0, 40))).slice(0, 6);
+    let newCreators = 0;
+    for (const k of kws) {
+      const urls = await this.braveTikTok(k.q);
+      for (const u of urls.slice(0, 3)) {
+        const v = parseTikTokVideoUrl(u);
+        if (!v) continue;
+        push({ url: v.url, handle: v.handle, via: `${k.topic}: ${k.q}` });
+        const r = await this.prisma.worldCreator.upsert({
+          where: { platform_handle: { platform: 'tiktok', handle: v.handle } },
+          update: {},
+          create: { handle: v.handle, profileUrl: `https://www.tiktok.com/@${v.handle}`, foundVia: `${k.topic}: ${k.q}` },
+        });
+        if (Date.now() - r.createdAt.getTime() < 60_000) newCreators++;
+      }
+      await new Promise((r) => setTimeout(r, 1100)); // Brave 초당 1회
+    }
+
+    // ② 등록 크리에이터 최근 영상 (오래 확인 안 한 순 10명)
+    const creators = await this.prisma.worldCreator.findMany({ where: { active: true }, orderBy: [{ lastCheckedAt: { sort: 'asc', nulls: 'first' } }], take: 10 });
+    for (const cr of creators) {
+      const vids = await this.worldVideo.listProfile(cr.profileUrl, 10).catch((): { url: string; views: number; title: string }[] => []);
+      vids.filter((v) => v.views >= MIN).sort((a, b) => b.views - a.views).slice(0, 2)
+        .forEach((v) => push({ url: v.url, handle: cr.handle, via: `구독: @${cr.handle}` }));
+      await this.prisma.worldCreator.update({ where: { id: cr.id }, data: { lastCheckedAt: new Date() } });
+    }
+
+    // 메타데이터 (최대 24개)
+    const pool: (Item & Awaited<ReturnType<WorldVideoService['probe']>>)[] = [];
+    for (const it of items.slice(0, 24)) {
+      const m = await this.worldVideo.probe(it.url).catch(() => null);
+      if (m && m.views >= MIN) pool.push({ ...it, ...m });
+    }
+    if (!pool.length) {
+      this.logger.warn(`[world] 틱톡 후보 풀 0개 (링크 ${items.length}개)`);
+      return { added: 0, creators: newCreators };
+    }
+
+    // 선별 (대기 중 소재와 겹치지 않게)
+    const thumbs = await Promise.all(pool.map((p) => (p.thumbnail ? this.content.fetchImage(p.thumbnail).catch(() => null) : null)));
+    const pending = await this.prisma.worldCandidate.findMany({ where: { status: { in: ['PENDING', 'MAKING'] } }, select: { title: true, draftTitle: true } });
+    const ranked = await this.content.rankCandidates(
+      pool.map((p, i) => ({ title: p.title, channelTitle: p.uploader || p.handle, views: p.views, thumb: thumbs[i] })),
+      limit + 3,
+      [...pending.map((p) => p.draftTitle ?? p.title), ...uploaded.map((u) => u.title)],
+    );
+
+    const created: string[] = [];
+    for (const i of ranked) {
+      if (created.length >= limit) break;
+      const p = pool[i];
+      // 유튜브에 이미 있으면 제외 (재업로드 판정 → 노출 0)
+      const q = `${p.title.replace(/#\S+/g, '').trim().slice(0, 80)} ${p.uploader}`.trim();
+      const dup = q ? youtubeDuplicate({ title: p.title, uploader: p.uploader || p.handle }, await this.youtube.searchAny(q, 8), titleSimilarity) : null;
+      if (dup) {
+        this.logger.log(`[world] 유튜브 중복으로 제외: @${p.handle} "${p.title.slice(0, 40)}" (${dup.reason})`);
+        if (dup.reason.includes('크리에이터')) {
+          await this.prisma.worldCreator.updateMany({ where: { platform: 'tiktok', handle: p.handle }, data: { youtubeRisk: `${dup.channelTitle} — ${dup.url}` } });
+        }
+        continue;
+      }
+      const draft = await this.content.draftFromMeta(thumbs[i], { title: p.title, description: p.description }, avoid).catch(() => null);
+      if (draft) avoid.push(draft.title);
+      const cr = await this.prisma.worldCreator.findUnique({ where: { platform_handle: { platform: 'tiktok', handle: p.handle } } });
+      const auto = !!cr?.blanketPermission;
+      const c = await this.prisma.worldCandidate.create({
+        data: {
+          videoUrl: p.url, title: p.title || '(제목 없음)', channelTitle: p.uploader || p.handle, channelUrl: p.uploaderUrl || `https://www.tiktok.com/@${p.handle}`,
+          thumbnailUrl: p.thumbnail || null, views: p.views, keyword: p.via, sourceDescription: p.description, source: 'tiktok',
+          draftTitle: draft?.title, draftScript: draft?.script, draftDescription: draft?.description, draftTags: draft?.tags ?? [],
+          permitted: auto, permittedAt: auto ? new Date() : null,
+        },
+      });
+      created.push(c.id);
+    }
+    this.logger.log(`[world] 틱톡 후보 ${created.length}개 추가 (풀 ${pool.length}, 새 크리에이터 ${newCreators}명)`);
+    if (created.length) await this.notifyDiscord(created);
+    return { added: created.length, creators: newCreators };
+  }
+
+  private async braveTikTok(q: string): Promise<string[]> {
+    const key = this.config.get<string>('BRAVE_API_KEY');
+    if (!key) return [];
+    try {
+      const r = await fetch(`https://api.search.brave.com/res/v1/web/search?count=20&q=${encodeURIComponent(`site:tiktok.com ${q}`)}`, {
+        headers: { 'X-Subscription-Token': key, Accept: 'application/json' },
+      });
+      if (!r.ok) throw new Error(`Brave ${r.status}`);
+      const j = (await r.json()) as { web?: { results?: { url: string }[] } };
+      return (j.web?.results ?? []).map((x) => x.url).filter((u) => parseTikTokVideoUrl(u));
+    } catch (e) {
+      this.logger.warn(`[world] Brave 검색 실패 "${q}": ${e instanceof Error ? e.message : e}`);
+      return [];
+    }
+  }
+
+  // ─── 크리에이터 목록 ───
+  creatorsList() {
+    return this.prisma.worldCreator.findMany({ orderBy: [{ blanketPermission: 'desc' }, { createdAt: 'desc' }], take: 100 });
+  }
+
+  updateCreator(id: string, body: { blanketPermission?: boolean; active?: boolean }) {
+    const data: { blanketPermission?: boolean; active?: boolean } = {};
+    if (typeof body.blanketPermission === 'boolean') data.blanketPermission = body.blanketPermission;
+    if (typeof body.active === 'boolean') data.active = body.active;
+    return this.prisma.worldCreator.update({ where: { id }, data });
+  }
+
+  // 틱톡 프로필·영상 링크로 크리에이터 직접 등록
+  async addCreator(input: string) {
+    const v = parseTikTokVideoUrl(input);
+    const handle = (v?.handle ?? input.match(/@([A-Za-z0-9._]+)/)?.[1] ?? input.replace(/^@/, '')).toLowerCase().trim();
+    if (!/^[a-z0-9._]{2,}$/.test(handle)) return { ok: false, error: '틱톡 계정(@아이디) 또는 링크를 넣어주세요' };
+    const c = await this.prisma.worldCreator.upsert({
+      where: { platform_handle: { platform: 'tiktok', handle } },
+      update: { active: true },
+      create: { handle, profileUrl: `https://www.tiktok.com/@${handle}`, foundVia: '직접 등록' },
+    });
+    return { ok: true, id: c.id };
   }
 
   // ─── 링크로 후보 추가 (틱톡·인스타·더우인 등 유튜브 밖 원본) ───

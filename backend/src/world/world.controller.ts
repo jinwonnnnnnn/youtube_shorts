@@ -25,9 +25,27 @@ export class WorldController {
     return this.candidates.list();
   }
 
+  // 후보 찾기 — 틱톡 (검색 + 등록 크리에이터)
   @Post('candidates/discover')
   discover() {
-    return this.candidates.discover();
+    return this.candidates.discoverTikTok();
+  }
+
+  // ─── 크리에이터 ───
+  @Get('creators')
+  creators() {
+    return this.candidates.creatorsList();
+  }
+
+  @Post('creators')
+  addCreator(@Body() body: { input: string }) {
+    return this.candidates.addCreator(String(body?.input ?? ''));
+  }
+
+  // {blanketPermission?: 전체 허락(새 영상 자동 예약), active?: 확인 대상 여부}
+  @Patch('creators/:id')
+  updateCreator(@Param('id') id: string, @Body() body: { blanketPermission?: boolean; active?: boolean }) {
+    return this.candidates.updateCreator(id, body ?? {});
   }
 
   // 허락 체크·초안 수정 {permitted?, draftTitle?, draftScript?}

@@ -133,6 +133,16 @@ export class WorldVideoService {
     };
   }
 
+  // 틱톡 프로필 최근 영상 목록 (로그인 불필요) — id·조회수·제목
+  async listProfile(profileUrl: string, n = 10): Promise<{ url: string; views: number; title: string }[]> {
+    const out = await this.run('yt-dlp', ['--flat-playlist', '--playlist-end', String(n), '--no-warnings',
+      '--print', '%(webpage_url)s\t%(view_count)s\t%(title).120s', profileUrl], 90_000);
+    return out.trim().split('\n').filter(Boolean).map((l) => {
+      const [url, views, ...t] = l.split('\t');
+      return { url, views: Number(views) || 0, title: t.join('\t') };
+    }).filter((x) => /\/video\/\d+/.test(x.url));
+  }
+
   // 대본 작성용 장면 프레임 (영상 전체에서 고르게 n장, 가로 512px JPEG)
   async frames(file: string, duration: number, n = 5): Promise<Buffer[]> {
     const out: Buffer[] = [];

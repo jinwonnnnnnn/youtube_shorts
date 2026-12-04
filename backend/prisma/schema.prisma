@@ -89,3 +89,21 @@ model WorldCandidate {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @default(now()) @updatedAt
 }
+
+// 어라운드월드 크리에이터 (틱톡) — 검색으로 자동 발견·등록 → 매일 최근 영상 확인
+// blanketPermission: "앞으로 올리는 영상도 써도 된다"고 한 번에 허락받음 → 새 영상 후보를 자동 예약
+model WorldCreator {
+  id                String    @id @default(cuid())
+  platform          String    @default("tiktok")
+  handle            String
+  displayName       String?
+  profileUrl        String
+  foundVia          String?   // 발견한 검색어
+  blanketPermission Boolean   @default(false)
+  active            Boolean   @default(true)
+  youtubeRisk       String?   // 같은 크리에이터가 유튜브에도 올리는 정황
+  lastCheckedAt     DateTime?
+  createdAt         DateTime  @default(now())
+
+  @@unique([platform, handle])
+}

@@ -8,6 +8,11 @@ export type WorldCandidate = {
   draftTitle: string | null; draftScript: string | null; permitted: boolean; permittedAt: string | null; keyword: string | null; source: string | null; riskNote: string | null;
 };
 
+export type WorldCreator = {
+  id: string; handle: string; displayName: string | null; profileUrl: string; foundVia: string | null;
+  blanketPermission: boolean; active: boolean; youtubeRisk: string | null; lastCheckedAt: string | null; createdAt: string;
+};
+
 const client = axios.create({ baseURL: import.meta.env.VITE_API_URL ?? '/api' });
 
 export const api = {
@@ -35,7 +40,7 @@ export const api = {
   world: {
     run: () => client.post<{ success: boolean; uploadId?: string; url?: string; error?: string }>('/world/run').then((r) => r.data),
     candidates: () => client.get<WorldCandidate[]>('/world/candidates').then((r) => r.data),
-    discover: () => client.post<{ added: number }>('/world/candidates/discover', null, { timeout: 3 * 60_000 }).then((r) => r.data),
+    discover: () => client.post<{ added: number; creators: number }>('/world/candidates/discover', null, { timeout: 8 * 60_000 }).then((r) => r.data),
     update: (id: string, body: { permitted?: boolean; draftTitle?: string; draftScript?: string }) =>
       client.patch(`/world/candidates/${id}`, body).then((r) => r.data),
     // 영상 받기·더빙·합성·업로드까지 수 분
@@ -43,6 +48,9 @@ export const api = {
       client.post<{ success: boolean; url?: string; error?: string }>(`/world/candidates/${id}/upload`, null, { timeout: 10 * 60_000 }).then((r) => r.data),
     reject: (id: string) => client.post(`/world/candidates/${id}/reject`).then((r) => r.data),
     reorder: (ids: string[]) => client.post('/world/queue', { ids }).then((r) => r.data),
+    creators: () => client.get<WorldCreator[]>('/world/creators').then((r) => r.data),
+    addCreator: (input: string) => client.post<{ ok: boolean; error?: string }>('/world/creators', { input }).then((r) => r.data),
+    updateCreator: (id: string, body: { blanketPermission?: boolean; active?: boolean }) => client.patch(`/world/creators/${id}`, body).then((r) => r.data),
     // 영상 정보 확인·유튜브 중복 검색·초안 작성까지 수십 초
     add: (url: string, note?: string) =>
       client.post<{ ok: boolean; error?: string; id?: string; riskNote?: string | null }>('/world/candidates/add', { url, note }, { timeout: 3 * 60_000 }).then((r) => r.data),

@@ -44,6 +44,52 @@ function AddByLink({ onAdded }: { onAdded: () => void }) {
   );
 }
 
+// 크리에이터 목록 — 매일 자동 발견·등록, 최근 영상 확인. "전체 허락" = 새 영상 자동 예약
+function Creators() {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [input, setInput] = useState('');
+  const { data: list = [] } = useQuery({ queryKey: ['world', 'creators'], queryFn: api.world.creators, enabled: open });
+  const inv = () => qc.invalidateQueries({ queryKey: ['world', 'creators'] });
+  const upd = useMutation({ mutationFn: (a: { id: string; body: { blanketPermission?: boolean; active?: boolean } }) => api.world.updateCreator(a.id, a.body), onSuccess: inv });
+  const add = useMutation({ mutationFn: () => api.world.addCreator(input.trim()), onSuccess: (r) => { if (r.ok) { setInput(''); inv(); } else alert(r.error); } });
+  const blanket = list.filter((c) => c.blanketPermission).length;
+  return (
+    <section className="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+      <button onClick={() => setOpen(!open)} className="w-full flex items-center justify-between text-left">
+        <h2 className="text-sm font-semibold text-zinc-100">👤 틱톡 크리에이터 <span className="text-zinc-500 font-normal">· 매일 자동으로 찾아 등록하고 새 영상을 확인해요</span></h2>
+        <span className="text-xs text-zinc-400">{open ? '접기' : `펼치기${blanket ? ` · 전체 허락 ${blanket}명` : ''}`}</span>
+      </button>
+      {open && (
+        <div className="mt-3 space-y-2">
+          <p className="text-xs text-zinc-500">크리에이터에게 "앞으로 올리는 영상도 써도 될까요?"라고 한 번에 허락받으면 <b className="text-zinc-300">전체 허락</b>을 켜세요 — 그 크리에이터의 새 영상은 자동으로 예약돼요.</p>
+          <form onSubmit={(e) => { e.preventDefault(); if (input.trim()) add.mutate(); }} className="flex gap-2">
+            <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="@틱톡아이디 또는 프로필·영상 링크"
+              className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-sm text-white placeholder-zinc-600 focus:outline-none" />
+            <button className="px-3 py-1.5 rounded-lg text-xs bg-zinc-700 hover:bg-zinc-600 text-white">+ 등록</button>
+          </form>
+          {!list.length && <p className="text-xs text-zinc-500">아직 없어요. "새 후보 찾기"를 누르면 검색으로 찾은 크리에이터가 자동 등록돼요.</p>}
+          <ul className="divide-y divide-zinc-800">
+            {list.map((c) => (
+              <li key={c.id} className={`flex items-center gap-3 py-2 ${c.active ? '' : 'opacity-50'}`}>
+                <div className="min-w-0 flex-1">
+                  <a href={c.profileUrl} target="_blank" rel="noreferrer" className="text-sm text-white hover:underline">@{c.handle}</a>
+                  <p className="text-[11px] text-zinc-500 truncate">{c.foundVia ?? ''}</p>
+                  {c.youtubeRisk && <p className="text-[11px] text-amber-300 truncate">⚠️ 유튜브에도 올림: {c.youtubeRisk.split(' — ')[0]}</p>}
+                </div>
+                <label className="flex items-center gap-1 text-xs text-zinc-300 shrink-0">
+                  <input type="checkbox" checked={c.blanketPermission} onChange={(e) => upd.mutate({ id: c.id, body: { blanketPermission: e.target.checked } })} /> 전체 허락
+                </label>
+                <button onClick={() => upd.mutate({ id: c.id, body: { active: !c.active } })} className="text-xs text-zinc-400 hover:text-white shrink-0">{c.active ? '확인 끄기' : '다시 켜기'}</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
 const fmtViews = (n: number) =>
   n >= 100_000_000 ? `${Math.round(n / 10_000_000) / 10}억` : n >= 10_000 ? `${Math.round(n / 10_000).toLocaleString()}만` : n.toLocaleString();
 
@@ -170,7 +216,8 @@ export function WorldCandidates() {
     queryFn: api.world.candidates,
     refetchInterval: (q) => ((q.state.data ?? []).some((c) => c.status === 'MAKING') ? 10_000 : 60_000),
   });
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['world', 'candidates'] });
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['world'] });
+  const discover = useMutation({ mutationFn: api.world.discover, onSuccess: invalidate });
 
   const queue = list
     .filter((c) => c.permitted && ['PENDING', 'FAILED', 'MAKING'].includes(c.status))
@@ -181,12 +228,19 @@ export function WorldCandidates() {
   return (
     <div className="mt-4 space-y-5">
       <Queue queue={queue} onChange={invalidate} />
+      <Creators />
 
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-zinc-100">🔎 후보</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold text-zinc-100">🔎 후보 <span className="text-zinc-500 font-normal">· 매일 09:00 틱톡에서 자동으로 찾아 Discord로 보내요</span></h2>
+          <button onClick={() => discover.mutate()} disabled={discover.isPending}
+            className="shrink-0 px-3 py-1.5 rounded-lg text-xs bg-zinc-800 hover:bg-zinc-700 text-white disabled:opacity-50">
+            {discover.isPending ? '찾는 중… (3~5분)' : '새 후보 찾기'}
+          </button>
+        </div>
         <AddByLink onAdded={invalidate} />
         {isLoading && <p className="text-sm text-zinc-500">불러오는 중…</p>}
-        {!isLoading && !candidates.length && <p className="text-sm text-zinc-500 bg-zinc-900 border border-zinc-800 rounded-xl p-5">후보가 없어요. 위에 틱톡·인스타 링크를 넣어주세요.</p>}
+        {!isLoading && !candidates.length && <p className="text-sm text-zinc-500 bg-zinc-900 border border-zinc-800 rounded-xl p-5">후보가 없어요. "새 후보 찾기"를 누르거나 틱톡 링크를 넣어주세요.</p>}
         <div className="grid lg:grid-cols-2 gap-3">
           {candidates.map((c) => <CandidateCard key={`${c.id}:${c.draftTitle}:${c.draftScript}`} c={c} onChange={invalidate} />)}
         </div>
