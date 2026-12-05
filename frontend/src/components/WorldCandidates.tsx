@@ -122,7 +122,7 @@ function Queue({ queue, onChange }: { queue: WorldCandidate[]; onChange: () => v
   };
   return (
     <section className="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
-      <h2 className="text-sm font-semibold text-zinc-100">📅 업로드 예약 <span className="text-zinc-500 font-normal">· 매일 19:00 하나씩 (12:00은 커먼즈 자동)</span></h2>
+      <h2 className="text-sm font-semibold text-zinc-100">📅 업로드 예약 <span className="text-zinc-500 font-normal">· 매일 19:00 하나씩 (12/7~9는 12:00 커먼즈 추가)</span></h2>
       {!queue.length ? (
         <p className="text-sm text-zinc-500 mt-3">예약된 영상이 없어요. 아래 후보에서 원작자 허락을 받고 <b className="text-zinc-300">예약</b>을 눌러주세요. 예약이 없는 날은 커먼즈 무료 영상이 올라가요.</p>
       ) : (

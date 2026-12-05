@@ -122,12 +122,15 @@ export class WorldCandidatesService {
     return { added: created.length };
   }
 
-  // ─── 12:00 KST (= 03:00 UTC) 커먼즈 1개 추가 (12/06 사용자: 하루 2개로 추이·출처 비교) ───
-  // 끄기: fly secrets set WORLD_NOON_UPLOAD=off
+  // ─── 12:00 KST (= 03:00 UTC) 커먼즈 1개 추가 — 12/07~12/09 3일만 (12/06 사용자: 3일 하루 2개 후 자동으로 1개) ───
+  // 기간 연장: fly secrets set WORLD_NOON_UNTIL=YYYY-MM-DD (KST, 그날 포함) / 즉시 끄기: WORLD_NOON_UPLOAD=off
   @Cron('0 3 * * *', { timeZone: 'UTC' })
   async scheduledNoonUpload() {
     if (/^(0|false|off)$/i.test(this.config.get<string>('WORLD_AUTO_UPLOAD') ?? '')) return;
     if (/^(0|false|off)$/i.test(this.config.get<string>('WORLD_NOON_UPLOAD') ?? '')) return;
+    const until = this.config.get<string>('WORLD_NOON_UNTIL') ?? '2026-12-09';
+    const todayKst = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+    if (todayKst > until) return;
     await this.world.run();
   }
 
