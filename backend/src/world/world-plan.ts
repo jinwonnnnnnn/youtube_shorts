@@ -36,7 +36,7 @@ const jsonOf = (text: string, open: '{' | '[') =>
   JSON.parse(extractJson(text, open).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, ''));
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
-// 어라운드월드 주제 풀 — 12/03 레퍼런스(임팩트파일) 실제 조회수 기반으로 재구성
+// 월드월드 주제 풀 — 12/03 레퍼런스(임팩트파일) 실제 조회수 기반으로 재구성
 // 잘 된 것(100만~600만): 정체 미스터리·바다 생물·보는 맛 있는 손작업·"왜 굳이" 관습·생활 꿀템·"사실은 ~"·한국과 비교
 // 약했던 것(1~2만): 설명형 과학·기계 원리 → 과학·우주 단독 주제 제외
 export const WORLD_TOPICS: { name: string; hint: string }[] = [

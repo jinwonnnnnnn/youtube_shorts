@@ -112,6 +112,6 @@ export class WorldController {
     }
     await this.candidates.update(id, { permitted: true });
     const n = await this.candidates.queuePosition(id);
-    return page('예약 완료', `<h1>📅 업로드 예약 완료</h1><p>매일 19:00에 하나씩 올라가요. 예약 순서: <b>${n}번째</b>.</p><p>순서 변경·제목·대본 수정은 대시보드 → 어라운드월드 → 콘텐츠 승인에서 할 수 있어요.</p>`);
+    return page('예약 완료', `<h1>📅 업로드 예약 완료</h1><p>매일 19:00에 하나씩 올라가요. 예약 순서: <b>${n}번째</b>.</p><p>순서 변경·제목·대본 수정은 대시보드 → 월드월드 → 콘텐츠 승인에서 할 수 있어요.</p>`);
   }
 }

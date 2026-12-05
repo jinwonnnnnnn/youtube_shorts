@@ -33,7 +33,7 @@ const OPENAI_INSTRUCTIONS: Record<string, string> = {
   'Funny Stories': `Speak in natural, casual Korean, like telling a funny story to a friend. ${STEADY}`,
   '이거누구잘못임?': `Speak in natural Korean, like sharing a relationship dilemma and asking for judgment. ${STEADY}`,
   '유익한영상': `Speak in clear, friendly, trustworthy Korean, like explaining a useful life tip. ${STEADY}`,
-  // 2번 채널 어라운드월드 — 다큐 내레이터 톤
+  // 2번 채널 월드월드 — 다큐 내레이터 톤
   // 12/01 사용자 요청: 신뢰감 있게 더 남성적인 목소리
   '해외지식': `Speak in clear, calm Korean like a trustworthy male documentary narrator with a low, warm voice, explaining a fascinating fact. ${PACE}`,
 };

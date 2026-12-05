@@ -186,7 +186,7 @@ export class YoutubeService {
     }
   }
 
-  // 어라운드월드 후보 — 해외(비한국) 쇼츠만: 영어권 검색 + 한글 제목·한국 채널 제외, 조회수순
+  // 월드월드 후보 — 해외(비한국) 쇼츠만: 영어권 검색 + 한글 제목·한국 채널 제외, 조회수순
   async searchForeignShorts(query: string, maxResults = 15): Promise<{ id: string; title: string; description: string; channelTitle: string; channelId: string; views: number; subscribers: number; thumb: string }[]> {
     try {
       const res = await this.youtube.search.list({
