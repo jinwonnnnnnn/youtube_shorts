@@ -122,6 +122,15 @@ export class WorldCandidatesService {
     return { added: created.length };
   }
 
+  // ─── 12:00 KST (= 03:00 UTC) 커먼즈 1개 추가 (12/06 사용자: 하루 2개로 추이·출처 비교) ───
+  // 끄기: fly secrets set WORLD_NOON_UPLOAD=off
+  @Cron('0 3 * * *', { timeZone: 'UTC' })
+  async scheduledNoonUpload() {
+    if (/^(0|false|off)$/i.test(this.config.get<string>('WORLD_AUTO_UPLOAD') ?? '')) return;
+    if (/^(0|false|off)$/i.test(this.config.get<string>('WORLD_NOON_UPLOAD') ?? '')) return;
+    await this.world.run();
+  }
+
   // ─── 19:00 KST (= 10:00 UTC) 업로드: 허락받은 후보 우선, 없으면 커먼즈 자동 ───
   @Cron('0 10 * * *', { timeZone: 'UTC' })
   async scheduledUpload() {
