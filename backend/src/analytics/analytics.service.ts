@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { ConfigService } from '@nestjs/config';
-import { type ChannelId } from '../channels';
+import { CHANNELS, CHANNEL_IDS, type ChannelId } from '../channels';
 import Anthropic from '@anthropic-ai/sdk';
 import { YoutubeService } from '../youtube/youtube.service';
 import { UploadsService } from '../uploads/uploads.service';
@@ -459,6 +459,60 @@ JSON으로만 응답하세요:
     this.insights.set('main', insight);
     this.logger.log(`분석 완료: 내 채널 ${performances.length}개, 경쟁 영상 ${allCompetitors.length}개`);
     return insight;
+  }
+
+  // ─── 목표 추적 (12/09 사용자 목표: 두 채널 모두 구독 10만 · 영상당 1만+) ───
+  async goals() {
+    const GOAL_SUBS = 100_000, GOAL_VIEWS = 10_000;
+    const out = [];
+    for (const ch of CHANNEL_IDS) {
+      const stats = await this.youtube.getChannelStats(ch);
+      if (!stats) continue;
+      const growth = await this.youtube.getDailyGrowth(ch, 10);
+      const last7 = growth.slice(-7);
+      const perf = this.getPerformances(ch);
+      const recent = [...perf].sort((a, b) => +new Date(b.uploadedAt) - +new Date(a.uploadedAt)).slice(0, 7);
+      const best = [...perf].sort((a, b) => b.views - a.views)[0];
+      out.push({
+        channel: ch, name: CHANNELS[ch].name, ...stats,
+        subsProgress: Math.round((stats.subscribers / GOAL_SUBS) * 10000) / 100,
+        subs7d: last7.reduce((s2, d) => s2 + d.subs, 0),
+        views7d: last7.reduce((s2, d) => s2 + d.views, 0),
+        hits: perf.filter((v) => v.views >= GOAL_VIEWS).length,
+        liveVideos: perf.length,
+        recentMedian: recent.length ? [...recent].map((v) => v.views).sort((a, b) => a - b)[Math.floor(recent.length / 2)] : 0,
+        best: best ? { title: best.title, views: best.views } : null,
+        growth,
+      });
+    }
+    return { goalSubs: GOAL_SUBS, goalViews: GOAL_VIEWS, channels: out, at: new Date().toISOString() };
+  }
+
+  // 매일 09:30 KST (= 00:30 UTC) 목표 리포트 → Discord
+  @Cron('30 0 * * *', { timeZone: 'UTC' })
+  async goalReport() {
+    const webhookUrl = this.config.get<string>('DISCORD_WEBHOOK_URL');
+    if (!webhookUrl) return;
+    const g = await this.goals().catch(() => null);
+    if (!g || !g.channels.length) return;
+    const fmt = (n: number) => n.toLocaleString();
+    const fields = g.channels.map((c) => ({
+      name: `${c.name} — 구독 ${fmt(c.subscribers)} / 10만 (${c.subsProgress}%)`,
+      value: [
+        `최근 7일: 구독 ${c.subs7d >= 0 ? '+' : ''}${fmt(c.subs7d)} · 조회 ${fmt(c.views7d)}`,
+        `1만+ 영상 ${c.hits}/${c.liveVideos} · 최근 7개 중앙값 ${fmt(c.recentMedian)}`,
+        c.best ? `최고: ${c.best.title.slice(0, 30)} (${fmt(c.best.views)})` : '',
+      ].filter(Boolean).join('\n'),
+    }));
+    const payload = JSON.stringify({ embeds: [{ title: '🎯 목표 리포트 — 구독 10만 · 영상당 1만+', color: 0xfca311, fields }] });
+    await new Promise<void>((resolve) => {
+      const u = new URL(webhookUrl);
+      const req = https.request({ hostname: u.hostname, path: u.pathname + u.search, method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } },
+        (res) => { res.resume(); res.on('end', () => resolve()); });
+      req.setTimeout(10000, () => { req.destroy(); resolve(); });
+      req.on('error', () => resolve());
+      req.end(payload);
+    });
   }
 
   getInsight(channel: ChannelId = 'main'): ChannelInsight | null { return this.insights.get(channel) ?? null; }

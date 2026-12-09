@@ -311,6 +311,8 @@ export class SchedulerService {
       try {
         const thumbPath = await this.thumbnail.generate(generated.title, generated.category, upload.id);
         await this.youtube.setThumbnail(videoId, thumbPath);
+        // 참여 유도 댓글 (고정은 Studio에서 수동 — API 미지원)
+        await this.youtube.postComment(videoId, await this.content.engagementComment(generated.title, generated.script));
         this.agentEvents.emit('monetization', 'done', `완료! 썸네일 + 수익화 링크 활성화`, { category: generated.category, result: videoUrl });
       } catch (thumbErr) {
         this.logger.warn(`썸네일 처리 실패 (무시): ${thumbErr instanceof Error ? thumbErr.message : String(thumbErr)}`);
@@ -491,6 +493,7 @@ export class SchedulerService {
       try {
         const thumbPath = await this.thumbnail.generate(upload.title, upload.category, uploadId);
         await this.youtube.setThumbnail(videoId, thumbPath);
+        await this.youtube.postComment(videoId, await this.content.engagementComment(upload.title, upload.script));
       } catch { /* 썸네일 실패 무시 */ }
 
       this.agentEvents.emit('monetization', 'done', `재시도 완료!`, { category: upload.category, result: videoUrl });

@@ -12,6 +12,12 @@ export class AnalyticsController {
     return this.analytics.getInsight(toChannelId(channel)) ?? { message: '아직 분석 데이터 없음. POST /analytics/analyze 실행 필요' };
   }
 
+  // 목표 진행 (두 채널: 구독 10만 · 영상당 1만+)
+  @Get('goals')
+  goals() {
+    return this.analytics.goals();
+  }
+
   @Get('performance')
   getPerformance(@Query('channel') channel?: string) {
     return this.analytics.getPerformances(toChannelId(channel));

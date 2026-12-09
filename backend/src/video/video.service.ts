@@ -87,18 +87,15 @@ export class VideoService {
       const sceneOf = (t: number) =>
         Math.min(illustrations.length - 1, Math.floor((t / audioDuration) * illustrations.length));
 
-      // 훅 프레임 (첫 일러스트)
-      const hookPath = path.join(this.outputDir, `${uploadId}_hook.png`);
-      await this.imageService.generateIllustratedFrame(illustrations[0], title, category, title, 0, true, hookPath);
-      allFrames.push({ framePath: hookPath, start: 0, end: 1.8, isHook: true });
-
+      // 12/09 첫 1초 개편: 별도 1.8초 제목 카드 제거 — 0초부터 첫 문장(훅)을 크게 보여주며 바로 읽음
+      // (예전엔 제목이 화면에 두 번 나오는 동안 목소리는 첫 문장을 읽어 화면·소리가 어긋남)
       for (let i = 0; i < subtitleChunks.length; i++) {
         const chunk = subtitleChunks[i];
         const mid = (chunk.start + chunk.end) / 2;
         const bg = illustrations[sceneOf(mid)];
         const framePath = path.join(this.outputDir, `${uploadId}_sub_${String(i).padStart(4, '0')}.png`);
-        await this.imageService.generateIllustratedFrame(bg, chunk.text, category, title, chunk.end / audioDuration, false, framePath);
-        allFrames.push({ framePath, start: chunk.start, end: chunk.end });
+        await this.imageService.generateIllustratedFrame(bg, chunk.text, category, title, chunk.end / audioDuration, i === 0, framePath);
+        allFrames.push({ framePath, start: i === 0 ? 0 : chunk.start, end: chunk.end, isHook: i === 0 });
       }
       this.logger.log(`총 ${allFrames.length}개 프레임 생성 완료 (AI 일러스트 배경)`);
       frames = allFrames;

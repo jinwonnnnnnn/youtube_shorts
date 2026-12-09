@@ -5,7 +5,7 @@ export type ChannelId = 'main' | 'world';
 
 export const CHANNELS: { id: ChannelId; name: string; desc: string; schedule: string; color: string }[] = [
   { id: 'main', name: '땃쥐노땃쥐', desc: '썰 · AI 일러스트', schedule: '매일 17:00 KST 자동 업로드', color: '#d95926' },
-  { id: 'world', name: '월드월드', desc: '해외 지식 · 실사 영상', schedule: '매일 19:00 KST 자동 업로드 (12/7~9는 12:00 추가)', color: '#3987e5' },
+  { id: 'world', name: '올인원', desc: '해외 지식 · 실사 영상', schedule: '매일 19:00 KST 자동 업로드 (12/7~9는 12:00 추가)', color: '#3987e5' },
 ];
 
 const KEY = 'shorts.channel';

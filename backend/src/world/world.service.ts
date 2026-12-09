@@ -15,7 +15,7 @@ import { WorldContentService } from './world-content.service';
 import { WorldVideoService } from './world-video.service';
 import { creditFor } from './commons';
 
-// 2번 채널 "월드월드" 파이프라인 — 해외 지식 대본 → TTS → 장면별 실사 영상 → 업로드 (channel='world')
+// 2번 채널 "올인원" 파이프라인 — 해외 지식 대본 → TTS → 장면별 실사 영상 → 업로드 (channel='world')
 @Injectable()
 export class WorldService {
   private readonly logger = new Logger(WorldService.name);
@@ -77,7 +77,7 @@ export class WorldService {
     if (!this.youtube.hasChannel('world')) return { success: false, error: `${CHANNELS.world.tokenEnv} 미설정` };
     if (this.running) return { success: false, error: '이미 실행 중' };
     this.running = true;
-    this.logger.log(`=== [world] 월드월드 파이프라인 시작 (${label}) ===`);
+    this.logger.log(`=== [world] 올인원 파이프라인 시작 (${label}) ===`);
     let upload = await this.uploads.create({ title: '', description: '', script: '', category: WORLD_CATEGORY, tags: [], scheduledAt: new Date(), channel: 'world' });
     let localClip: string | undefined;
     try {
@@ -111,6 +111,7 @@ export class WorldService {
         'world',
       );
       await this.uploads.updateStatus(upload.id, UploadStatus.PUBLISHED, { youtubeId: videoId, youtubeUrl: videoUrl, uploadedAt: new Date() });
+      await this.youtube.postComment(videoId, await this.content.engagementComment(story.title, story.script), 'world');
       this.logger.log(`=== [world] 완료: ${videoUrl} ===`);
       await this.discord(`🌍 [${CHANNELS.world.name}] 업로드 완료`, `**${story.title}**\n${videoUrl}`, 0x3987e5);
       return { success: true, uploadId: upload.id, url: videoUrl };

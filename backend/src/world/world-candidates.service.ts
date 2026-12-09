@@ -13,7 +13,7 @@ import { sourceOf, youtubeDuplicate } from './source';
 import { MEDIA_HANDLE, parseTikTokVideoUrl } from './tiktok';
 import { titleSimilarity } from '../candidates/dedupe';
 
-// 월드월드 후보 (12/01 사용자 요청)
+// 올인원 후보 (12/01 사용자 요청)
 // 매일 09:00 KST: 해외 유튜브 인기 쇼츠 검색 → 공개 정보(썸네일·원제목·설명)로 한국어 제목·대본 초안 → Discord로 알림
 //   (원작자 채널 링크 = DM용, "허락받음 체크" 링크 = 확인 페이지에서 버튼 한 번)
 // 매일 19:00 KST: 허락받음 체크된 후보 1개 업로드 (없으면 커먼즈 자동 영상)
@@ -47,13 +47,13 @@ export class WorldCandidatesService {
     if (!/^(1|true|on)$/i.test(this.config.get<string>('WORLD_YT_DISCOVER') ?? '')) {
       await this.discoverTikTok().catch(async (e) => {
         this.logger.warn(`[world] 틱톡 후보 찾기 실패: ${e.message}`);
-        await this.alert('⚠️ 월드월드 후보 찾기 실패', e.message);
+        await this.alert('⚠️ 올인원 후보 찾기 실패', e.message);
       });
       return;
     }
     await this.discover().catch(async (e) => {
       this.logger.warn(`[world] 후보 찾기 실패: ${e.message}`);
-      await this.alert('⚠️ 월드월드 후보 찾기 실패', e.message);
+      await this.alert('⚠️ 올인원 후보 찾기 실패', e.message);
     });
   }
 

@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
+import { cleanComment, fallbackComment } from './engagement';
 import * as https from 'https';
 
 export interface ThemedTopics {
@@ -767,6 +768,25 @@ JSON 배열만 응답:
    * 스크립트를 N개 장면으로 나눠 각 장면의 영어 이미지 프롬프트 생성.
    * (AI 웹툰 일러스트용 — 장면이 나레이션 흐름에 맞게 순차 전개)
    */
+  // 업로드 직후 남길 참여 유도 댓글 (실패 시 기본 질문)
+  async engagementComment(title: string, script: string): Promise<string> {
+    try {
+      const res = await this.client.messages.create({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 150,
+        messages: [{ role: 'user', content: `유튜브 쇼츠 "${title}"의 채널 주인으로서 영상 아래 첫 댓글을 하나 써줘.
+대본: ${script.slice(0, 600)}
+- 시청자가 자기 경험·의견을 답하고 싶어지는 짧은 질문 1개 (예: "여러분이라면 여기서 뭐라고 하셨을 것 같아요?")
+- 40~80자, 반말 금지, 이모지 최대 1개, 해시태그·링크 금지
+댓글 문장만 출력:` }],
+      });
+      const t = res.content[0]?.type === 'text' ? res.content[0].text : '';
+      return cleanComment(t) ?? fallbackComment('story');
+    } catch {
+      return fallbackComment('story');
+    }
+  }
+
   async generateScenePrompts(script: string, category: string, count = 6): Promise<string[]> {
     const genre = category === '이거누구잘못임?' ? '연애·커플 갈등 사연' : '웃긴·황당 일상썰';
     const prompt = `다음 한국어 ${genre} 나레이션을 ${count}개 장면으로 나눠서,

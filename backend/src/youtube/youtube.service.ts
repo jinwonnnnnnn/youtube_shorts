@@ -186,7 +186,7 @@ export class YoutubeService {
     }
   }
 
-  // 월드월드 후보 — 해외(비한국) 쇼츠만: 영어권 검색 + 한글 제목·한국 채널 제외, 조회수순
+  // 올인원 후보 — 해외(비한국) 쇼츠만: 영어권 검색 + 한글 제목·한국 채널 제외, 조회수순
   async searchForeignShorts(query: string, maxResults = 15): Promise<{ id: string; title: string; description: string; channelTitle: string; channelId: string; views: number; subscribers: number; thumb: string }[]> {
     try {
       const res = await this.youtube.search.list({
@@ -296,6 +296,51 @@ export class YoutubeService {
     } catch (e: any) {
       this.logger.warn(`유입 경로 조회 실패: ${String(e?.response?.data?.error?.message ?? e?.message ?? e).slice(0, 150)}`);
       return [];
+    }
+  }
+
+  // 목표 추적: 채널 구독자·총 조회·영상 수
+  async getChannelStats(channel: ChannelId = 'main'): Promise<{ subscribers: number; views: number; videos: number } | null> {
+    if (!this.clients.has(channel)) return null;
+    try {
+      const c = (await this.client(channel).yt.channels.list({ part: ['statistics'], mine: true })).data.items?.[0];
+      return { subscribers: Number(c?.statistics?.subscriberCount ?? 0), views: Number(c?.statistics?.viewCount ?? 0), videos: Number(c?.statistics?.videoCount ?? 0) };
+    } catch (e) {
+      this.logger.warn(`채널 통계 실패 [${channel}]: ${e instanceof Error ? e.message : e}`);
+      return null;
+    }
+  }
+
+  // 목표 추적: 최근 N일 일별 조회·구독 증감 (Analytics, 집계 지연 2~3일)
+  async getDailyGrowth(channel: ChannelId = 'main', days = 10): Promise<{ day: string; views: number; subs: number }[]> {
+    if (!this.clients.has(channel)) return [];
+    const analytics = google.youtubeAnalytics({ version: 'v2', auth: this.client(channel).auth });
+    const end = new Date();
+    const start = new Date(end.getTime() - days * 86400000);
+    try {
+      const res = await analytics.reports.query({
+        ids: 'channel==MINE', startDate: start.toISOString().slice(0, 10), endDate: end.toISOString().slice(0, 10),
+        metrics: 'views,subscribersGained,subscribersLost', dimensions: 'day', sort: 'day',
+      });
+      return (res.data.rows ?? []).map((r) => ({ day: String(r[0]), views: Number(r[1]), subs: Number(r[2]) - Number(r[3]) }));
+    } catch (e: any) {
+      this.logger.warn(`일별 성장 조회 실패 [${channel}]: ${String(e?.message ?? e).slice(0, 120)}`);
+      return [];
+    }
+  }
+
+  // 업로드 직후 채널 주인 댓글 (참여 유도 질문). YouTube API는 고정(pin)을 지원하지 않음 → 고정은 Studio에서 수동
+  async postComment(videoId: string, text: string, channel: ChannelId = 'main'): Promise<boolean> {
+    try {
+      await this.client(channel).yt.commentThreads.insert({
+        part: ['snippet'],
+        requestBody: { snippet: { videoId, topLevelComment: { snippet: { textOriginal: text } } } },
+      });
+      this.logger.log(`댓글 작성 [${channel}] ${videoId}: ${text.slice(0, 40)}`);
+      return true;
+    } catch (err) {
+      this.logger.warn(`댓글 작성 실패 [${channel}] ${videoId}: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
     }
   }
 

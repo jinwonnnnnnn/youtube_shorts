@@ -171,7 +171,6 @@ export class ImageService {
     const accent = storyDark.accent;
     const tagText = storyDark.tag;
     const cleanTitle = stripEmoji(videoTitle.replace(/#\S+/g, ''));
-    const meta = this.communityMeta(cleanTitle, category);
     // 좌우 여백 — YouTube Shorts가 영상을 확대 재생하므로 title-safe ~7% 확보 (edge crop 방지)
     const padX = px(76);
 
@@ -201,8 +200,8 @@ export class ImageService {
     const hTitleLH = hTitleFs + px(10);
     const hTitleStartY = tagY + tagH + px(18);
     const hTitleBlockH = hTitleLines.length * hTitleLH;
-    const metaY = hTitleStartY + hTitleBlockH + px(16);
-    const headerH = metaY + px(16);
+    // 12/09: 가짜 "조회·댓글" 메타 줄 제거 (화면 복잡 + 가짜 수치는 신뢰 하락)
+    const headerH = hTitleStartY + hTitleBlockH + px(16);
 
     const hTitleTexts = hTitleLines.map((line, i) => `
   <text x="${padX}" y="${hTitleStartY + i * hTitleLH + hTitleFs}"
@@ -212,9 +211,10 @@ export class ImageService {
 
     // ── 자막/제목 본문 (하단 안전영역 위) ──
     // 우측 액션버튼 회피 위해 글자 수 줄여 폭 축소 (중앙 정렬 시 좌우 여유)
-    const bodyText = isHook ? cleanTitle : stripEmoji(text);
-    const bodyLines = this.wrapLine(bodyText, isHook ? 9 : 9).slice(0, isHook ? 3 : 2);
-    const bodyFs = isHook ? px(70) : px(78);
+    // 12/09 첫 1초 개편: 훅 프레임도 제목 반복이 아니라 지금 읽는 첫 문장(훅)을 크게, 강조색으로
+    const bodyText = stripEmoji(text);
+    const bodyLines = this.wrapLine(bodyText, 9).slice(0, isHook ? 3 : 2);
+    const bodyFs = isHook ? px(88) : px(78);
     const bodyLH = bodyFs + px(16);
     const bodyBlockH = bodyLines.length * bodyLH;
     const bodyBottomY = H - BOTTOM_SAFE;       // 자막 블록이 끝나는 Y (안전영역 경계)
@@ -226,10 +226,11 @@ export class ImageService {
     font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif"
     font-size="${bodyFs}" font-weight="900" fill="white" text-anchor="middle"
     stroke="black" stroke-width="${px(9)}" paint-order="stroke"
-    letter-spacing="-1">${escapeXml(line)}</text>`).join('');
+    letter-spacing="-1"${isHook ? ` fill-opacity="1" style="fill:${i === 0 ? accent : 'white'}"` : ''}>${escapeXml(line)}</text>`).join('');
 
     // CTA(훅 전용)는 자막 블록 "위"에 배치 — 하단은 YouTube UI가 가림, 진행바는 YouTube 자체 것과 중복이라 제거
-    const ctaText = isHook ? (isJudge ? '판결 들어갑니다 👇' : '끝까지 봐야 됨 👇') : '';
+    const ctaText = '';  // 12/09: 훅 CTA("끝까지 봐야 됨") 제거 — 첫 문장 자체가 훅
+    void isJudge;
     const ctaY = bodyTopY - px(24);
     const scrimTop = isHook ? ctaY - px(44) : subScrimTop;
 
@@ -254,9 +255,6 @@ export class ImageService {
   <text x="${padX + Math.round(tagW / 2)}" y="${tagY + Math.round(tagH * 0.68)}"
     font-family="'Noto Sans KR',sans-serif" font-size="${px(32)}" font-weight="800" fill="white" text-anchor="middle">${tagText}</text>
   ${hTitleTexts}
-  <text x="${padX}" y="${metaY}"
-    font-family="'Noto Sans KR',sans-serif" font-size="${px(30)}" font-weight="600" fill="#eef0f3"
-    stroke="rgba(0,0,0,0.4)" stroke-width="${px(2)}" paint-order="stroke">${escapeXml(meta.username)} · 조회 ${meta.views} · 댓글 ${meta.comments}</text>
   ${bodyTexts}
   ${ctaText ? `<text x="${W / 2}" y="${ctaY}" font-family="'Noto Sans KR',sans-serif" font-size="${px(26)}" font-weight="800" fill="${accent}" text-anchor="middle">${ctaText}</text>` : ''}
 </svg>`.trim();

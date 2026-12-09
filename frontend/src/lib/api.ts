@@ -8,6 +8,13 @@ export type WorldCandidate = {
   draftTitle: string | null; draftScript: string | null; permitted: boolean; permittedAt: string | null; keyword: string | null; source: string | null; riskNote: string | null;
 };
 
+export type GoalChannel = {
+  channel: 'main' | 'world'; name: string; subscribers: number; views: number; videos: number; subsProgress: number;
+  subs7d: number; views7d: number; hits: number; liveVideos: number; recentMedian: number;
+  best: { title: string; views: number } | null; growth: { day: string; views: number; subs: number }[];
+};
+export type Goals = { goalSubs: number; goalViews: number; channels: GoalChannel[]; at: string };
+
 export type WorldCreator = {
   id: string; handle: string; displayName: string | null; profileUrl: string; foundVia: string | null;
   blanketPermission: boolean; active: boolean; youtubeRisk: string | null; lastCheckedAt: string | null; createdAt: string;
@@ -35,6 +42,7 @@ export const api = {
   analytics: {
     insight: (channel = 'main') => client.get('/analytics', { params: { channel } }).then((r) => r.data),
     performance: (channel = 'main') => client.get('/analytics/performance', { params: { channel } }).then((r) => r.data),
+    goals: () => client.get<Goals>('/analytics/goals', { timeout: 60_000 }).then((r) => r.data),
     analyze: (channel = 'main') => client.post('/analytics/analyze', null, { params: { channel } }).then((r) => r.data),
   },
   world: {

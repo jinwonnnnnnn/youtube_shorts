@@ -4,13 +4,14 @@ import Anthropic from '@anthropic-ai/sdk';
 import { extractJson, parseTopicKeywords, parseWorldPick, pickTopics, type WorldStory } from './world-plan';
 import { commonsSearchUrl, parseCommonsSearch, type CommonsClip } from './commons';
 import { titleSimilarity, TITLE_SIM_THRESHOLD } from '../candidates/dedupe';
+import { cleanComment, fallbackComment } from '../content/engagement';
 
-// 2번 채널 "월드월드" — 레퍼런스(임팩트파일 "해외 지식·문화 이야기"): 신기한 실제 장면 1개 + 왜 그런지 설명
+// 2번 채널 "올인원" — 레퍼런스(임팩트파일 "해외 지식·문화 이야기"): 신기한 실제 장면 1개 + 왜 그런지 설명
 // 12/01 사용자 피드백 "전혀 상관없는 영상" → 주제 먼저(Pexels 검색) 방식 폐기, **영상을 먼저 고르고 그 영상을 설명하는 대본**
 const UA = 'AroundWorldShortsBot/1.0 (+https://youtube-shorts-jw.fly.dev)';
 const MODEL = 'claude-opus-4-8';
 
-const KEYWORD_PROMPT = (topics: { name: string; hint: string }[], avoid: string[]) => `유튜브 쇼츠 채널 "월드월드"(해외의 흥미로운 실제 영상 + 한국어 설명) 소재를 찾을 영어 검색어를 만들어줘.
+const KEYWORD_PROMPT = (topics: { name: string; hint: string }[], avoid: string[]) => `유튜브 쇼츠 채널 "올인원"(해외의 흥미로운 실제 영상 + 한국어 설명) 소재를 찾을 영어 검색어를 만들어줘.
 
 이번 주제 (각 주제마다 검색어 4개):
 ${topics.map((t) => `- ${t.name}: ${t.hint}`).join('\n')}
@@ -22,7 +23,7 @@ ${avoid.length ? `- 이미 다룬 주제와 겹치지 말 것: ${avoid.slice(0, 
 JSON만 출력 (키 = 주제명): {"주제명": ["...", "..."]}`;
 
 const PICK_PROMPT = (n: number, avoid: string[]) => `위 ${n}개는 Wikimedia Commons의 실제 영상 후보야 (각 이미지 = 그 영상의 한 장면, 번호·제목·설명·길이 포함).
-유튜브 쇼츠 채널 "월드월드"(해외의 흥미로운 실제 영상을 한국어로 짧게 설명) 영상 1개를 만들 후보를 골라줘.
+유튜브 쇼츠 채널 "올인원"(해외의 흥미로운 실제 영상을 한국어로 짧게 설명) 영상 1개를 만들 후보를 골라줘.
 
 [고르는 기준]
 - 화면을 보는 순간 궁금해지는 구체적인 장면 — 만드는 과정·기계·자연·문화·음식·건축 등 (움직임이 있는 실제 촬영)
@@ -124,7 +125,7 @@ export class WorldContentService {
       content.push({ type: 'text', text: `[${i}] ${p.title} — ${p.channelTitle}, 조회수 ${p.views.toLocaleString()}` });
       if (p.thumb) content.push({ type: 'image', source: { type: 'base64', media_type: p.thumb.mime, data: p.thumb.b64 } });
     });
-    content.push({ type: 'text', text: `위 ${pool.length}개는 해외 유튜브 쇼츠야. 한국어 더빙·설명을 입혀 쇼츠 채널 "월드월드"에 올릴 후보를 최대 ${n}개 골라줘.
+    content.push({ type: 'text', text: `위 ${pool.length}개는 해외 유튜브 쇼츠야. 한국어 더빙·설명을 입혀 쇼츠 채널 "올인원"에 올릴 후보를 최대 ${n}개 골라줘.
 
 [기준]
 - 한국 시청자가 첫 2초에 멈춰서 끝까지 볼 만큼 **궁금증이 생기는** 것 우선. 레퍼런스 채널에서 실제로 터진 패턴:
@@ -153,13 +154,30 @@ JSON만 출력: {"picks": [번호, ...]}  (재밌는 순)` });
     if (thumb) content.push({ type: 'image', source: { type: 'base64', media_type: thumb.mime, data: thumb.b64 } });
     content.push({ type: 'text', text: `위 이미지는 해외 유튜브 쇼츠의 썸네일이야.\n원제목: ${meta.title}\n원본 설명: ${meta.description || '(없음)'}
 
-이 영상에 한국어 더빙을 입혀 월드월드 채널에 올릴 거야. 썸네일·원제목·설명으로 알 수 있는 내용만 바탕으로 써줘 (영상에서 확인되지 않는 세부 묘사는 피하고 일반적인 원리·배경 위주로).
+이 영상에 한국어 더빙을 입혀 올인원 채널에 올릴 거야. 썸네일·원제목·설명으로 알 수 있는 내용만 바탕으로 써줘 (영상에서 확인되지 않는 세부 묘사는 피하고 일반적인 원리·배경 위주로).
 ${PICK_PROMPT(0, avoid).split('[대본 규칙]')[1].replace(/JSON만 출력:.*$/s, '')}
 JSON만 출력: {"pick": 0, "title": "...", "script": "...", "description": "2~3문장 + 해시태그 3개", "tags": ["..."]}` });
     const msg = await this.client.messages.create({ model: MODEL, max_tokens: 1500, messages: [{ role: 'user', content }] });
     const dummy = { title: '', pageUrl: '', url: '', thumbUrl: '', description: '', artist: '', license: '', duration: 0, width: 0, height: 0 };
     const { title, script, description, tags } = parseWorldPick(msg.content[0]?.type === 'text' ? msg.content[0].text : '', [dummy]);
     return { title, script, description, tags };
+  }
+
+  // 업로드 직후 참여 유도 댓글
+  async engagementComment(title: string, script: string): Promise<string> {
+    try {
+      const msg = await this.client.messages.create({
+        model: 'claude-haiku-4-5-20251001', max_tokens: 150,
+        messages: [{ role: 'user', content: `유튜브 쇼츠 "${title}"(해외의 신기한 실제 영상 설명)의 채널 주인으로서 첫 댓글 하나.
+대본: ${script.slice(0, 500)}
+- 시청자가 답하고 싶어지는 짧은 질문 1개 (예: "이거 실제로 본 적 있는 분 계세요?", "한국에도 있으면 좋겠다 vs 별로다?")
+- 40~80자, 존댓말, 이모지 최대 1개, 해시태그·링크 금지
+댓글 문장만 출력:` }],
+      });
+      return cleanComment(msg.content[0]?.type === 'text' ? msg.content[0].text : '') ?? fallbackComment('world');
+    } catch {
+      return fallbackComment('world');
+    }
   }
 
   async fetchImage(url: string) {

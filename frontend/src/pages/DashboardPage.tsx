@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { ChannelBadge } from '../components/ChannelBadge';
 import { useUploadList, useUploadStats, useSchedulerStatus, useTriggerPipeline } from '../hooks/useUploads';
 import { UploadCard } from '../components/UploadCard';
+import { GoalCard } from '../components/GoalCard';
 import { useUploadStore } from '../stores/uploadStore';
 
 export function DashboardPage() {
@@ -58,6 +59,8 @@ export function DashboardPage() {
             )}
           </button>
         </div>
+
+        <GoalCard />
 
         {/* 통계 카드 */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
