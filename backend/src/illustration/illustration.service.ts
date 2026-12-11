@@ -132,10 +132,12 @@ export class IllustrationService {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         const is429 = msg.includes('429') || msg.toLowerCase().includes('rate limit');
-        if (!is429 || attempt === 3) throw e;
+        // 12/11 OpenAI 500("server had an error")로 다크 테마 폴백 → 일시 서버 오류·타임아웃도 재시도
+        const transient = /OpenAI 5\d\d|server had an error|타임아웃|ECONNRESET|socket hang up/i.test(msg);
+        if ((!is429 && !transient) || attempt === 3) throw e;
         const waitMatch = msg.match(/try again in (\d+(?:\.\d+)?)s/i);
-        const waitMs = (waitMatch ? parseFloat(waitMatch[1]) : 15) * 1000 + 1500;
-        this.logger.warn(`일러스트 429 rate limit, ${Math.round(waitMs / 1000)}s 후 재시도 (${attempt + 1}/3)`);
+        const waitMs = is429 ? (waitMatch ? parseFloat(waitMatch[1]) : 15) * 1000 + 1500 : 5000 * (attempt + 1);
+        this.logger.warn(`일러스트 ${is429 ? '429 rate limit' : '일시 오류'}, ${Math.round(waitMs / 1000)}s 후 재시도 (${attempt + 1}/3)`);
         await new Promise((r) => setTimeout(r, waitMs));
       }
     }

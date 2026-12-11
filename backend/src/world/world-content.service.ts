@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
-import { extractJson, parseTopicKeywords, parseWorldPick, pickTopics, type WorldStory } from './world-plan';
+import { COMMONS_FALLBACK_KEYWORDS, COMMONS_TOPICS, extractJson, parseTopicKeywords, parseWorldPick, pickTopics, WORLD_TOPICS, type WorldStory } from './world-plan';
 import { commonsSearchUrl, parseCommonsSearch, type CommonsClip } from './commons';
 import { titleSimilarity, TITLE_SIM_THRESHOLD } from '../candidates/dedupe';
 import { cleanComment, fallbackComment } from '../content/engagement';
@@ -55,7 +55,10 @@ export class WorldContentService {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const avoid = [...usedTitles, ...banned];
-        const keywords = await this.keywords(avoid);
+        // 커먼즈용 넓은 주제 + 검증된 검색어를 섞어 후보 확보 (12/11 후보 1개로 2일 연속 실패)
+        const kws = (await this.topicKeywords(avoid, COMMONS_TOPICS)).map((k) => k.q);
+        const extra = [...COMMONS_FALLBACK_KEYWORDS].sort(() => Math.random() - 0.5).slice(0, 6);
+        const keywords = [...new Set([...kws, ...extra])];
         const candidates = await this.collect(keywords, usedClipUrls, 10);
         if (candidates.length < 2) throw new Error(`커먼즈 후보 부족 (${candidates.length}개)`);
         const story = await this.pick(candidates, avoid);
@@ -72,8 +75,8 @@ export class WorldContentService {
   }
 
   // 주제 3개를 무작위로 골라 주제별 검색어 → 주제를 번갈아 섞은 목록 (12/01: 요일 고정 대신 무작위)
-  async topicKeywords(avoid: string[]): Promise<{ topic: string; q: string }[]> {
-    const topics = pickTopics(3);
+  async topicKeywords(avoid: string[], from = WORLD_TOPICS): Promise<{ topic: string; q: string }[]> {
+    const topics = pickTopics(3, Math.random, from);
     const msg = await this.client.messages.create({ model: MODEL, max_tokens: 800, messages: [{ role: 'user', content: KEYWORD_PROMPT(topics, avoid) }] });
     const kws = parseTopicKeywords(msg.content[0]?.type === 'text' ? msg.content[0].text : '', 12);
     this.logger.log(`[world] 주제: ${topics.map((t) => t.name).join(', ')} → 검색어 ${kws.length}개`);

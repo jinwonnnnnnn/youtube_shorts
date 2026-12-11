@@ -339,7 +339,8 @@ export class YoutubeService {
       this.logger.log(`댓글 작성 [${channel}] ${videoId}: ${text.slice(0, 40)}`);
       return true;
     } catch (err) {
-      this.logger.warn(`댓글 작성 실패 [${channel}] ${videoId}: ${err instanceof Error ? err.message : String(err)}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`댓글 작성 실패 [${channel}] ${videoId}: ${msg}${/insufficient permission/i.test(msg) ? ' → /youtube/auth 재인증 필요 (youtube.force-ssl 권한)' : ''}`);
       return false;
     }
   }
@@ -374,6 +375,7 @@ export class YoutubeService {
         'https://www.googleapis.com/auth/youtube.upload',
         'https://www.googleapis.com/auth/youtubepartner',
         'https://www.googleapis.com/auth/yt-analytics.readonly', // 시청 유지율 조회
+        'https://www.googleapis.com/auth/youtube.force-ssl', // 댓글 작성 (12/11 "Insufficient Permission" — 재인증 필요)
       ],
     });
   }

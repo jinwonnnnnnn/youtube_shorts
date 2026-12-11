@@ -50,9 +50,25 @@ export const WORLD_TOPICS: { name: string; hint: string }[] = [
   { name: '해외 음식 과정', hint: '해외 음식·식재료가 만들어지는 신기한 과정 (예: hand pulled noodles, cheese wheel, salt harvesting)' },
 ];
 
+// 커먼즈 자동 업로드용 — 커먼즈에 실제로 영상이 많은 넓은 주제 (12/11: 틱톡용 패턴 주제로 커먼즈를 검색해 후보 1개 → 2일 연속 업로드 실패)
+export const COMMONS_TOPICS: { name: string; hint: string }[] = [
+  { name: '자연 현상', hint: '화산·간헐천·빙하·폭포·번개·사막 (예: lava flow, geyser eruption, glacier calving)' },
+  { name: '동물·바다', hint: '동물 행동·바다 생물 (예: starling murmuration, octopus, honey bees, dolphins)' },
+  { name: '전통 공예·장인', hint: '대장간·유리공예·도자기·베틀·목공 (예: blacksmith forging, glassblowing, pottery wheel)' },
+  { name: '기계·공학', hint: '오래된 기계·건설·교통 (예: steam locomotive, bridge construction, hydraulic press)' },
+  { name: '우주·과학', hint: 'NASA 영상·과학 실험 (예: rocket launch, space station, ferrofluid)' },
+  { name: '세계 문화·축제', hint: '축제·전통 의식·시장 (예: lantern festival, folk dance, floating market)' },
+];
+
+// 검색어가 모자랄 때 섞는 검증된 커먼즈 검색어 (각각 재사용 가능 영상이 여러 개 있음, 12/01·12/02 실측)
+export const COMMONS_FALLBACK_KEYWORDS = [
+  'volcano eruption', 'geyser', 'blacksmith', 'glassblowing', 'rocket launch', 'lava flow', 'salt flat',
+  'waterfall', 'starling murmuration', 'honey bees', 'pottery wheel', 'steam locomotive', 'glacier', 'jellyfish',
+];
+
 // 이번 실행에 쓸 주제 n개 — 매번 무작위 (rand 주입 가능: 테스트용)
-export function pickTopics(n: number, rand: () => number = Math.random): { name: string; hint: string }[] {
-  const pool = [...WORLD_TOPICS];
+export function pickTopics(n: number, rand: () => number = Math.random, from: { name: string; hint: string }[] = WORLD_TOPICS): { name: string; hint: string }[] {
+  const pool = [...from];
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
