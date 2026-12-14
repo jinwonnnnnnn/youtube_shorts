@@ -1,4 +1,4 @@
-// 올인원 영상 출처 판별 + 유튜브 재업로드 위험 판정 — 순수 함수 (source.spec.ts)
+// 올인포월드 영상 출처 판별 + 유튜브 재업로드 위험 판정 — 순수 함수 (source.spec.ts)
 // 12/05: 유튜브에 이미 있는 영상을 더빙해 올리면 재업로드로 판정돼 노출 0 → 유튜브에 없는 곳(틱톡·인스타·더우인) 원본 사용
 
 export type SourceKind = 'tiktok' | 'instagram' | 'douyin' | 'youtube' | 'other';

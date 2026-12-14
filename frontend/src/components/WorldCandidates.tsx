@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type WorldCandidate } from '../lib/api';
 
-// 올인원 — 위: 업로드 예약 큐(날짜·순서 조정·취소), 아래: 후보(초안 확인·수정 → 허락받고 예약)
+// 올인포월드 — 위: 업로드 예약 큐(날짜·순서 조정·취소), 아래: 후보(초안 확인·수정 → 허락받고 예약)
 // 매일 19:00 KST 예약 1번이 올라가고, 예약이 없으면 커먼즈 무료 영상
 const SOURCE_LABEL: Record<string, string> = { tiktok: '틱톡', instagram: '인스타', douyin: '더우인', youtube: '유튜브', other: '기타' };
 
