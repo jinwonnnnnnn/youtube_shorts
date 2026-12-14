@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
-import { COMMONS_FALLBACK_KEYWORDS, COMMONS_TOPICS, extractJson, parseTopicKeywords, parseWorldPick, pickTopics, WORLD_TOPICS, type WorldStory } from './world-plan';
+import { mergeBoxes, parseCaptionBoxes, type Box, COMMONS_FALLBACK_KEYWORDS, COMMONS_TOPICS, extractJson, parseTopicKeywords, parseWorldPick, pickTopics, WORLD_TOPICS, type WorldStory } from './world-plan';
 import { commonsSearchUrl, parseCommonsSearch, type CommonsClip } from './commons';
 import { titleSimilarity, TITLE_SIM_THRESHOLD } from '../candidates/dedupe';
 import { cleanComment, fallbackComment } from '../content/engagement';
@@ -164,6 +164,27 @@ JSON만 출력: {"pick": 0, "title": "...", "script": "...", "description": "2~3
     const dummy = { title: '', pageUrl: '', url: '', thumbUrl: '', description: '', artist: '', license: '', duration: 0, width: 0, height: 0 };
     const { title, script, description, tags } = parseWorldPick(msg.content[0]?.type === 'text' ? msg.content[0].text : '', [dummy]);
     return { title, script, description, tags };
+  }
+
+  // 원본에 새겨진 자막(말·설명 문장) 위치 찾기 — 워터마크·아이디·장면 속 간판은 제외
+  async findCaptionBoxes(frames: Buffer[]): Promise<Box[]> {
+    if (!frames.length) return [];
+    try {
+      const content: Anthropic.MessageParam['content'] = frames.map((f) => ({
+        type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: f.toString('base64') },
+      }));
+      content.push({ type: 'text', text: `위 이미지들은 한 영상의 장면들이야. 영상 위에 편집으로 새겨 넣은 **자막·설명 문장 텍스트**가 있는 영역을 찾아줘.
+- 포함: 말 자막, 설명 문구, 큰 제목 텍스트 (영상 편집으로 덧붙인 글자)
+- 제외: 워터마크, 로고, @아이디·채널명, 촬영된 장면 속 간판·포장지 글자
+- 좌표는 이미지 크기 대비 0~1 비율 (x,y = 왼쪽 위). 장면마다 위치가 다르면 각각
+- 그런 텍스트가 없으면 빈 배열
+JSON만 출력: {"boxes":[{"x":0.1,"y":0.7,"w":0.8,"h":0.1}]}` });
+      const msg = await this.client.messages.create({ model: MODEL, max_tokens: 400, messages: [{ role: 'user', content }] });
+      return mergeBoxes(parseCaptionBoxes(msg.content[0]?.type === 'text' ? msg.content[0].text : ''));
+    } catch (e) {
+      this.logger.warn(`[world] 원본 자막 위치 찾기 실패: ${e instanceof Error ? e.message : e}`);
+      return [];
+    }
   }
 
   // 업로드 직후 참여 유도 댓글

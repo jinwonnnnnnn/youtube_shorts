@@ -7,7 +7,7 @@ import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import sharp from 'sharp';
 import { VideoService } from '../video/video.service';
-import { bestWindow, overlaySvg, parseSceneScores, type WorldStory } from './world-plan';
+import { bestWindow, blurBoxesFilter, overlaySvg, parseSceneScores, type Box, type WorldStory } from './world-plan';
 import { balanceLines } from '../video/caption-split';
 
 // 2번 채널 영상 조립 — 커먼즈 실제 영상 1개를 가운데(가로 영상은 확대·좌우 크롭), 같은 영상을 흐리게 배경으로,
@@ -37,8 +37,8 @@ export class WorldVideoService {
   }
 
   // localClip: 이미 받아둔 영상(허락받은 URL 등록 경로) — 있으면 커먼즈 다운로드 생략
-  async assemble(opts: { story: WorldStory; audioPath: string; vttPath: string; uploadId: string; musicPath?: string; localClip?: string }): Promise<string> {
-    const { story, audioPath, vttPath, uploadId, musicPath, localClip } = opts;
+  async assemble(opts: { story: WorldStory; audioPath: string; vttPath: string; uploadId: string; musicPath?: string; localClip?: string; blurBoxes?: Box[] }): Promise<string> {
+    const { story, audioPath, vttPath, uploadId, musicPath, localClip, blurBoxes = [] } = opts;
     const dir = this.outputDir;
     const out = path.join(dir, `${uploadId}.mp4`);
     const clipPath = localClip ?? path.join(dir, `${uploadId}_w_clip`);
@@ -98,7 +98,7 @@ export class WorldVideoService {
       const vf =
         `[0:v]setpts=PTS-STARTPTS,fps=30,setsar=1,split=2[s1][s2];` +
         `[s1]scale=90:160:force_original_aspect_ratio=increase,crop=90:160,boxblur=4:1,scale=${OUT_W}:${OUT_H},eq=brightness=-0.12[bg];` +
-        `[s2]${fg}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[base];` +
+        `${blurBoxesFilter(blurBoxes, 's2', 's2b')};[s2b]${fg}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[base];` +
         `[1:v]format=rgba[ov];[base][ov]overlay=0:0:eof_action=repeat,format=yuv420p[v]`;
       const args = ['-y', '-threads', '1', '-ss', String(start), '-stream_loop', '-1', '-i', clipPath,
         '-i', ovVideo, '-i', audioPath];

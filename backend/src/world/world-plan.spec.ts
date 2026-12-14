@@ -1,7 +1,7 @@
 // 실행: pnpm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bestWindow, extractJson, overlaySvg, parseSceneScores, parseKeywords, parseTopicKeywords, parseWorldPick, pickTopics, WORLD_TOPICS } from './world-plan.ts';
+import { blurBoxesFilter, mergeBoxes, parseCaptionBoxes, bestWindow, extractJson, overlaySvg, parseSceneScores, parseKeywords, parseTopicKeywords, parseWorldPick, pickTopics, WORLD_TOPICS } from './world-plan.ts';
 import type { CommonsClip } from './commons.ts';
 
 const clip = (title: string): CommonsClip => ({ title, pageUrl: 'p', url: 'u', thumbUrl: 't', description: '', artist: 'a', license: 'CC0', duration: 40, width: 1280, height: 720 });
@@ -59,4 +59,16 @@ test('장면 점수 파싱 + 가장 움직임 많은 구간 선택', () => {
   assert.equal(bestWindow(scores, 60, 10), 40);
   assert.equal(bestWindow(scores, 8, 10), 0); // 원본이 더 짧으면 0
   assert.equal(bestWindow([], 60, 10), 0);
+});
+
+test('원본 자막 박스: 파싱·정리·합치기·필터', () => {
+  const b = parseCaptionBoxes('{"boxes":[{"x":0.1,"y":0.7,"w":0.8,"h":0.08},{"x":0.12,"y":0.72,"w":0.75,"h":0.07},{"x":0,"y":0,"w":0.01,"h":0.01},{"x":0,"y":0,"w":1,"h":0.9}]} 끝');
+  assert.equal(b.length, 2); // 너무 작은 것·화면 대부분 덮는 것 제외
+  const m = mergeBoxes(b);
+  assert.equal(m.length, 1);
+  assert.ok(m[0].y < 0.7 && m[0].y + m[0].h > 0.79);
+  assert.equal(parseCaptionBoxes('없음').length, 0);
+  const f = blurBoxesFilter(m, 's2', 's2b');
+  assert.ok(f.startsWith('[s2]split=2') && f.endsWith('[s2b]') && f.includes('boxblur'));
+  assert.equal(blurBoxesFilter([], 'a', 'b'), '[a]null[b]');
 });

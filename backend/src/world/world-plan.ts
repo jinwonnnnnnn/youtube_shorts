@@ -174,3 +174,53 @@ export function bestWindow(scores: { t: number; s: number }[], clipDur: number, 
   }
   return Math.round(best * 10) / 10;
 }
+
+// ─── 원본에 새겨진 자막 흐리게 (12/15 사용자: 원래 자막 있는 영상은 지우고 가져오기) ───
+// 완전 삭제(인페인팅)는 무겁고 불안정 → 위치를 찾아 강한 블러 + 우리 한국어 자막. 워터마크·크리에이터 아이디는 건드리지 않음
+export interface Box { x: number; y: number; w: number; h: number } // 0~1 비율
+
+// Claude 응답 {"boxes":[{x,y,w,h}]} → 정리 (0~1로 자르고, 너무 작거나 화면 절반 넘는 박스 제외)
+export function parseCaptionBoxes(text: string): Box[] {
+  let j: { boxes?: unknown };
+  try { j = jsonOf(text, '{'); } catch { return []; }
+  const raw = Array.isArray(j.boxes) ? j.boxes : [];
+  const c = (v: unknown) => Math.min(1, Math.max(0, Number(v) || 0));
+  return raw.map((b: any) => {
+    const x = c(b?.x), y = c(b?.y);
+    return { x, y, w: Math.min(c(b?.w), 1 - x), h: Math.min(c(b?.h), 1 - y) };
+  }).filter((b: Box) => b.w * b.h >= 0.003 && b.w * b.h <= 0.5);
+}
+
+// 여러 장면의 박스를 겹치는 것끼리 합침 (자막은 장면마다 같은 자리에 나오므로 합쳐서 한두 개로) — 최대 3개
+export function mergeBoxes(boxes: Box[], pad = 0.015): Box[] {
+  const out: Box[] = [];
+  const overlap = (a: Box, b: Box) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
+  for (const b of boxes) {
+    const hit = out.find((o) => overlap(o, b));
+    if (hit) {
+      const x1 = Math.min(hit.x, b.x), y1 = Math.min(hit.y, b.y);
+      const x2 = Math.max(hit.x + hit.w, b.x + b.w), y2 = Math.max(hit.y + hit.h, b.y + b.h);
+      Object.assign(hit, { x: x1, y: y1, w: x2 - x1, h: y2 - y1 });
+    } else out.push({ ...b });
+  }
+  return out.slice(0, 3).map((b) => {
+    const x = Math.max(0, b.x - pad), y = Math.max(0, b.y - pad);
+    return { x, y, w: Math.min(1 - x, b.w + 2 * pad), h: Math.min(1 - y, b.h + 2 * pad) };
+  });
+}
+
+// ffmpeg 필터: 입력 라벨 in → 박스 영역마다 강한 블러를 덮어 out 라벨로
+export function blurBoxesFilter(boxes: Box[], inLabel: string, outLabel: string): string {
+  if (!boxes.length) return `[${inLabel}]null[${outLabel}]`;
+  const f = (n: number) => n.toFixed(4);
+  const parts: string[] = [];
+  let cur = inLabel;
+  boxes.forEach((b, i) => {
+    const next = i === boxes.length - 1 ? outLabel : `bb${i}`;
+    parts.push(`[${cur}]split=2[bm${i}][bc${i}]`);
+    parts.push(`[bc${i}]crop=trunc(iw*${f(b.w)}/2)*2:trunc(ih*${f(b.h)}/2)*2:iw*${f(b.x)}:ih*${f(b.y)},boxblur=20:3[bk${i}]`);
+    parts.push(`[bm${i}][bk${i}]overlay=main_w*${f(b.x)}:main_h*${f(b.y)}[${next}]`);
+    cur = next;
+  });
+  return parts.join(';');
+}

@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import * as https from 'https';
 import * as fs from 'fs';
 import { UploadStatus, type Upload } from '@prisma/client';
-import type { WorldStory } from './world-plan';
+import type { Box, WorldStory } from './world-plan';
 
 export type WorldResult = { success: boolean; uploadId?: string; url?: string; error?: string };
 import { UploadsService } from '../uploads/uploads.service';
@@ -53,26 +53,29 @@ export class WorldService {
     return this.execute('허락받은 영상', async (used, _mine, uploadId) => {
       const src = await this.worldVideo.fetchPermitted(input.url, uploadId);
       this.logger.log(`[world] 허락받은 영상: "${src.title}" ${src.duration}s ${src.width}x${src.height}`);
+      const frames = await this.worldVideo.frames(src.path, src.duration);
       let s = input.preset;
       if (!s) {
-        const frames = await this.worldVideo.frames(src.path, src.duration);
         if (!frames.length) throw new Error('영상 장면 추출 실패');
         s = await this.content.scriptForFrames(frames, { note: input.note, sourceTitle: src.title }, used);
       }
+      // 원본에 새겨진 자막 위치 → 합성 때 흐리게 (12/15)
+      const blurBoxes = await this.content.findCaptionBoxes(frames);
+      if (blurBoxes.length) this.logger.log(`[world] 원본 자막 ${blurBoxes.length}곳 흐림 처리`);
       const story: WorldStory = {
         ...s,
         clip: { title: src.title, pageUrl: input.url, url: input.url, thumbUrl: '', description: input.note ?? '', artist: input.credit.trim(),
           license: '원작자 허락', duration: src.duration, width: src.width, height: src.height },
       };
       // 12/02 사용자 요청: 출처·"허락받았습니다" 문구를 설명란에 남기지 않음
-      return { story, description: s.description, localClip: src.path, visualStyle: 'permitted-clip' };
+      return { story, description: s.description, localClip: src.path, visualStyle: 'permitted-clip', blurBoxes };
     });
   }
 
   // 공통: 업로드 행 생성 → 소재·대본 → TTS → 영상 → 2번 채널 업로드 (+Discord)
   private async execute(
     label: string,
-    makeStory: (usedTitles: string[], mine: Upload[], uploadId: string) => Promise<{ story: WorldStory; description: string; localClip?: string; visualStyle: string }>,
+    makeStory: (usedTitles: string[], mine: Upload[], uploadId: string) => Promise<{ story: WorldStory; description: string; localClip?: string; visualStyle: string; blurBoxes?: Box[] }>,
   ): Promise<WorldResult> {
     if (!this.youtube.hasChannel('world')) return { success: false, error: `${CHANNELS.world.tokenEnv} 미설정` };
     if (this.running) return { success: false, error: '이미 실행 중' };
@@ -101,7 +104,7 @@ export class WorldService {
 
       // 3. 영상
       const musicPath = (await this.music.getMusicPath('유익한영상', 60).catch(() => null)) ?? undefined;
-      const videoPath = await this.worldVideo.assemble({ story, audioPath, vttPath, uploadId: upload.id, musicPath, localClip });
+      const videoPath = await this.worldVideo.assemble({ story, audioPath, vttPath, uploadId: upload.id, musicPath, localClip, blurBoxes: made.blurBoxes });
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.VIDEO_ASSEMBLED, { videoPath, visualStyle: made.visualStyle });
 
       // 4. 업로드 (2번 채널 토큰)
