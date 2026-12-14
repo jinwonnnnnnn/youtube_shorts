@@ -1,7 +1,7 @@
 // 실행: pnpm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractJson, overlaySvg, parseKeywords, parseTopicKeywords, parseWorldPick, pickTopics, WORLD_TOPICS } from './world-plan.ts';
+import { bestWindow, extractJson, overlaySvg, parseSceneScores, parseKeywords, parseTopicKeywords, parseWorldPick, pickTopics, WORLD_TOPICS } from './world-plan.ts';
 import type { CommonsClip } from './commons.ts';
 
 const clip = (title: string): CommonsClip => ({ title, pageUrl: 'p', url: 'u', thumbUrl: 't', description: '', artist: 'a', license: 'CC0', duration: 40, width: 1280, height: 720 });
@@ -49,4 +49,14 @@ test('JSON 추출: 뒤에 덧붙인 설명·괄호 무시, 문자열 속 괄호 
   const t = '{"pick":0,"title":"오이란 {행렬}","script":"a \\"b\\" }"}\n\n참고: {이건 설명}';
   assert.equal(JSON.parse(extractJson(t, '{')).title, '오이란 {행렬}');
   assert.throws(() => extractJson('없음', '{'));
+});
+
+test('장면 점수 파싱 + 가장 움직임 많은 구간 선택', () => {
+  const txt = 'frame:0 pts:0 pts_time:0\nlavfi.scene_score=0.000000\nframe:1 pts:1 pts_time:0.25\nlavfi.scene_score=0.5\n';
+  assert.deepEqual(parseSceneScores(txt), [{ t: 0, s: 0 }, { t: 0.25, s: 0.5 }]);
+  // 0~60초 중 40~50초에 움직임이 몰림 → 길이 10초 창은 40초 근처에서 시작
+  const scores = Array.from({ length: 240 }, (_, i) => ({ t: i * 0.25, s: i * 0.25 >= 40 && i * 0.25 < 50 ? 0.3 : 0.01 }));
+  assert.equal(bestWindow(scores, 60, 10), 40);
+  assert.equal(bestWindow(scores, 8, 10), 0); // 원본이 더 짧으면 0
+  assert.equal(bestWindow([], 60, 10), 0);
 });

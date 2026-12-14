@@ -7,7 +7,7 @@ import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import sharp from 'sharp';
 import { VideoService } from '../video/video.service';
-import { overlaySvg, type WorldStory } from './world-plan';
+import { bestWindow, overlaySvg, parseSceneScores, type WorldStory } from './world-plan';
 import { balanceLines } from '../video/caption-split';
 
 // 2번 채널 영상 조립 — 커먼즈 실제 영상 1개를 가운데(가로 영상은 확대·좌우 크롭), 같은 영상을 흐리게 배경으로,
@@ -75,20 +75,33 @@ export class WorldVideoService {
       const ovList = path.join(dir, `${uploadId}_w_ov.txt`);
       temps.push(ovList);
       await this.video.buildConcatList(frames, ovList, duration);
+      // 자막 오버레이를 먼저 30fps 투명 영상으로 렌더 — concat 이미지 목록을 바로 overlay에 넣으면
+      // 일부 경우 첫 장면 이후 자막·제목이 사라짐 (12/15 로컬 재현: 단일 자막 구간에서 1초 뒤 소멸)
+      const ovVideo = path.join(dir, `${uploadId}_w_ov.mov`);
+      temps.push(ovVideo);
+      await this.ffmpeg(['-y', '-threads', '1', '-f', 'concat', '-safe', '0', '-i', ovList, '-vf', 'fps=30,format=rgba',
+        '-t', duration.toFixed(2), '-c:v', 'qtrle', ovVideo]);
 
-      // 3. 합성 — 영상이 대본보다 길면 앞 2초는 건너뜀(타이틀 카드·흔들림 회피), 짧으면 반복
-      const start = clip.duration > duration + 4 ? 2 : 0;
+      // 3. 합성 — 12/15: 가장 움직임 많은 구간에서 시작(하이라이트) + 천천히 확대(펀치인, 최대 ~1.2배)
+      //    영상이 대본보다 짧으면 처음부터 반복
+      const scores = clip.duration > duration + 2 ? await this.sceneScores(clipPath).catch(() => []) : [];
+      const start = scores.length ? bestWindow(scores, clip.duration, duration) : clip.duration > duration + 4 ? 2 : 0;
+      this.logger.log(`[world] 하이라이트 구간: ${start}s~${(start + duration).toFixed(1)}s (원본 ${clip.duration}s)`);
       const landscape = clip.width >= clip.height;
+      // 펀치인: zoompan(출력 크기 고정)으로 초당 약 0.6%씩 최대 1.2배 — 크기가 매 프레임 바뀌면 자막 오버레이가 끊겨 zoompan 사용 (12/15 로컬 확인)
+      const zp = (w: number, h: number) => `zoompan=z='min(1+0.0002*on,1.2)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x${h}:fps=30`;
+      const fgH = landscape ? FG_H : OUT_H;
+      const fgW = landscape ? OUT_W : Math.min(OUT_W, Math.round((clip.width / Math.max(1, clip.height)) * OUT_H / 2) * 2);
       const fg = landscape
-        ? `scale=-2:${FG_H},crop='min(iw,${OUT_W})':${FG_H}`
-        : `scale=${OUT_W}:${OUT_H}:force_original_aspect_ratio=decrease`;
+        ? `scale=-2:${FG_H},crop='min(iw,${OUT_W})':${FG_H},${zp(OUT_W, FG_H)}`
+        : `scale=${fgW}:${fgH}:force_original_aspect_ratio=decrease,pad=${fgW}:${fgH}:(ow-iw)/2:(oh-ih)/2,${zp(fgW, fgH)}`;
       const vf =
-        `[0:v]fps=30,setsar=1,split=2[s1][s2];` +
+        `[0:v]setpts=PTS-STARTPTS,fps=30,setsar=1,split=2[s1][s2];` +
         `[s1]scale=90:160:force_original_aspect_ratio=increase,crop=90:160,boxblur=4:1,scale=${OUT_W}:${OUT_H},eq=brightness=-0.12[bg];` +
         `[s2]${fg}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[base];` +
         `[1:v]format=rgba[ov];[base][ov]overlay=0:0:eof_action=repeat,format=yuv420p[v]`;
       const args = ['-y', '-threads', '1', '-ss', String(start), '-stream_loop', '-1', '-i', clipPath,
-        '-f', 'concat', '-safe', '0', '-i', ovList, '-i', audioPath];
+        '-i', ovVideo, '-i', audioPath];
       const hasMusic = !!musicPath && fs.existsSync(musicPath);
       if (hasMusic) args.push('-stream_loop', '-1', '-i', musicPath!);
       const af = hasMusic
@@ -143,6 +156,13 @@ export class WorldVideoService {
     }).filter((x) => /\/video\/\d+/.test(x.url));
   }
 
+  // 장면 변화 점수 (4fps 저해상도 샘플 — 메모리·시간 절약)
+  async sceneScores(file: string): Promise<{ t: number; s: number }[]> {
+    const out = await this.run('ffmpeg', ['-loglevel', 'error', '-threads', '1', '-i', file,
+      '-vf', "fps=4,scale=160:-2,select='gte(scene\\,0)',metadata=print:key=lavfi.scene_score:file=-", '-an', '-f', 'null', '-'], 120_000);
+    return parseSceneScores(out);
+  }
+
   // 대본 작성용 장면 프레임 (영상 전체에서 고르게 n장, 가로 512px JPEG)
   async frames(file: string, duration: number, n = 5): Promise<Buffer[]> {
     const out: Buffer[] = [];
@@ -179,6 +199,7 @@ export class WorldVideoService {
 
   private ffmpeg(args: string[]): Promise<void> {
     return new Promise((resolve, reject) => {
+      if (process.env.WORLD_FFMPEG_DEBUG) this.logger.log(`ffmpeg ${args.join(' ')}`);
       const proc = spawn('ffmpeg', ['-loglevel', 'error', ...args]);
       const err: string[] = [];
       proc.stderr.on('data', (d: Buffer) => err.push(d.toString()));

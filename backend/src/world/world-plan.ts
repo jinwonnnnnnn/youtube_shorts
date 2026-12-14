@@ -148,3 +148,29 @@ export function overlaySvg(opts: { title: string | string[]; caption: string | s
     title + cap +
     `<rect x="32" y="${H - 40}" width="${barW}" height="8" rx="4" fill="#ffd84d"/></svg>`;
 }
+
+// ─── 하이라이트 구간 (12/15 사용자: 원본 그대로는 밋밋 → 가장 움직임 많은 구간) ───
+// ffmpeg metadata=print 출력 → [{t, s}] (t초, 장면 변화 점수 0~1)
+export function parseSceneScores(text: string): { t: number; s: number }[] {
+  const out: { t: number; s: number }[] = [];
+  let t: number | null = null;
+  for (const line of text.split('\n')) {
+    const mt = line.match(/pts_time:([\d.]+)/);
+    if (mt) { t = Number(mt[1]); continue; }
+    const ms = line.match(/lavfi\.scene_score=([\d.]+)/);
+    if (ms && t !== null) { out.push({ t, s: Number(ms[1]) }); t = null; }
+  }
+  return out;
+}
+
+// 길이 len초 창 중 움직임 점수 합이 가장 큰 시작 시각 (0.5초 단위, 앞 skip초는 타이틀·흔들림 회피)
+// 원본이 len보다 짧거나 점수가 없으면 0
+export function bestWindow(scores: { t: number; s: number }[], clipDur: number, len: number, skip = 1): number {
+  if (!scores.length || clipDur <= len + skip) return 0;
+  let best = skip, bestSum = -1;
+  for (let st = skip; st + len <= clipDur; st += 0.5) {
+    const sum = scores.reduce((a, x) => (x.t >= st && x.t < st + len ? a + x.s : a), 0);
+    if (sum > bestSum) { bestSum = sum; best = st; }
+  }
+  return Math.round(best * 10) / 10;
+}

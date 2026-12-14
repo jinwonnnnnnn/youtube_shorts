@@ -142,8 +142,11 @@ export class WorldCandidatesService {
       where: { permitted: true, status: { in: ['PENDING', 'FAILED'] } },
       orderBy: { permittedAt: 'asc' },
     });
-    if (next) await this.upload(next.id);
-    else await this.world.run();
+    if (next) {
+      const r = await this.upload(next.id);
+      // 업로드 직전 유튜브 중복으로 막히면 그날은 커먼즈로 대신 (12/15)
+      if (!r.success && r.error?.startsWith('유튜브 중복')) await this.world.run();
+    } else await this.world.run();
   }
 
   // 허락받은 후보 1개 제작·업로드 (초안 그대로 사용)
@@ -152,6 +155,15 @@ export class WorldCandidatesService {
     if (!c) return { success: false, error: '후보 없음' };
     if (!c.permitted) return { success: false, error: '원작자 허락 체크가 필요합니다' };
     if (c.status === 'MAKING' || c.status === 'USED') return { success: false, error: '이미 제작 중이거나 업로드됨' };
+    // 업로드 직전 유튜브 중복 재확인 — 후보 등록 후 다른 사람이 유튜브에 올렸을 수 있음 (12/14 새 채널 첫 틱톡 영상 조회 0)
+    const q = `${c.title.replace(/#\S+/g, '').trim().slice(0, 80)} ${c.channelTitle}`.trim();
+    const dup = q && !c.videoUrl.includes('youtube.com') ? youtubeDuplicate({ title: c.title, uploader: c.channelTitle }, await this.youtube.searchAny(q, 8), titleSimilarity) : null;
+    if (dup) {
+      const note = `업로드 직전 유튜브 중복 발견 (${dup.reason}): ${dup.channelTitle} — ${dup.url}`;
+      await this.prisma.worldCandidate.update({ where: { id }, data: { status: 'FAILED', error: note, riskNote: note } });
+      this.logger.warn(`[world] ${note}`);
+      return { success: false, error: `유튜브 중복: ${dup.reason}` };
+    }
     await this.prisma.worldCandidate.update({ where: { id }, data: { status: 'MAKING', error: null } });
     const preset = c.draftTitle && c.draftScript
       ? { title: c.draftTitle, script: c.draftScript, description: c.draftDescription ?? '', tags: c.draftTags }
