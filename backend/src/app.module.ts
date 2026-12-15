@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { AdminGuard } from './admin.guard';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { PrismaService } from './prisma/prisma.service';
@@ -45,6 +47,6 @@ import { WorldModule } from './world/world.module';
     WorldModule,
   ],
   controllers: [HealthController],
-  providers: [PrismaService, DbKeepaliveService],
+  providers: [PrismaService, DbKeepaliveService, { provide: APP_GUARD, useClass: AdminGuard }],
 })
 export class AppModule {}

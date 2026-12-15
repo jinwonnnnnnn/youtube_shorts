@@ -123,6 +123,7 @@ frontend/src/
 | `BRAVE_API_KEY` | 틱톡 후보 검색 |
 | `PEXELS_API_KEY` `PIXABAY_API_KEY` `GOOGLE_CREDENTIALS_B64` `GOOGLE_SEARCH_*` `SERPER_API_KEY` | 소재·음악·TTS 폴백 |
 | `DISCORD_WEBHOOK_URL` | 알림 |
+| `ADMIN_TOKEN` | **관리자 비밀번호** — 변경 요청(POST·PATCH·DELETE)에 `x-admin-token` 헤더 필요. 대시보드는 처음 한 번 입력 |
 | `WORLD_AUTO_UPLOAD=off` | 월드월드 자동 업로드 끄기 |
 | `WORLD_NOON_UPLOAD=off` / `WORLD_NOON_UNTIL=YYYY-MM-DD` | 12:00 추가 업로드 끄기 / 기간 |
 | `WORLD_YT_DISCOVER=on` | 유튜브 후보 찾기 (기본 꺼짐) |
@@ -134,6 +135,9 @@ frontend/src/
    `fly secrets set YOUTUBE_REFRESH_TOKEN_2=값 -a youtube-shorts-jw`
 
 ## 주요 API
+
+> 조회(GET)를 뺀 모든 요청은 `x-admin-token: <ADMIN_TOKEN>` 헤더가 필요해요 (Discord 예약 링크 `/world/c/…`는 자체 서명).
+> 예: `curl -X POST -H "x-admin-token: $ADMIN_TOKEN" https://youtube-shorts-jw.fly.dev/world/run`
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|

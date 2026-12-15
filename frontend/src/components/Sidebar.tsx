@@ -1,6 +1,25 @@
 import { NavLink } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { CHANNELS, useChannelStore } from '../stores/channelStore';
+import { adminToken } from '../lib/api';
+
+// 관리자 로그인 상태 (변경 작업에 필요한 비밀번호 — 이 브라우저에만 저장)
+function AdminLogin() {
+  const [has, setHas] = useState(!!adminToken.get());
+  return (
+    <button
+      onClick={() => {
+        if (has) { if (confirm('이 브라우저에서 관리자 로그아웃할까요?')) { adminToken.set(''); setHas(false); } return; }
+        const t = window.prompt('관리자 비밀번호');
+        if (t) { adminToken.set(t.trim()); setHas(true); }
+      }}
+      className="text-xs text-zinc-500 hover:text-zinc-300"
+    >
+      {has ? '🔓 관리자 로그인됨' : '🔒 관리자 로그인'}
+    </button>
+  );
+}
 
 const NAV = [
   { to: '/',        label: '대시보드',    icon: '◈' },
@@ -81,6 +100,7 @@ export function Sidebar() {
 
       <div className="p-4 border-t border-zinc-800">
         <p className="text-xs text-zinc-600">{current.schedule}</p>
+        <div className="mt-2"><AdminLogin /></div>
       </div>
     </aside>
   );

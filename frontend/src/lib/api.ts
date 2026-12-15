@@ -22,6 +22,32 @@ export type WorldCreator = {
 
 const client = axios.create({ baseURL: import.meta.env.VITE_API_URL ?? '/api' });
 
+// 관리자 인증 (12/16): 변경 요청(업로드·삭제·예약 등)에 x-admin-token 헤더. 토큰은 이 브라우저에만 저장
+const TOKEN_KEY = 'shorts.adminToken';
+export const adminToken = {
+  get: (): string => { try { return localStorage.getItem(TOKEN_KEY) ?? ''; } catch { return ''; } },
+  set: (t: string) => { try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch { /* 저장 불가 환경 */ } },
+};
+client.interceptors.request.use((cfg) => {
+  const t = adminToken.get();
+  if (t) cfg.headers.set('x-admin-token', t);
+  return cfg;
+});
+// 401이면 한 번 물어보고 재시도
+client.interceptors.response.use(undefined, async (err) => {
+  const cfg = err?.config;
+  if (err?.response?.status === 401 && cfg && !cfg.__retried) {
+    const t = window.prompt('관리자 비밀번호를 입력하세요 (이 브라우저에 저장돼요)');
+    if (t) {
+      adminToken.set(t.trim());
+      cfg.__retried = true;
+      cfg.headers.set('x-admin-token', t.trim());
+      return client.request(cfg);
+    }
+  }
+  return Promise.reject(err);
+});
+
 export const api = {
   candidates: {
     list: (status?: string) =>
