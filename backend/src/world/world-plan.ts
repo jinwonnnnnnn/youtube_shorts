@@ -119,7 +119,8 @@ export function parseWorldPick(text: string, candidates: CommonsClip[]): WorldSt
 
 // 자막 오버레이 SVG (1080×1920 투명 배경) — 상단 제목 고정 + 하단 자막
 // caption: 이미 나눈 줄 배열(caption-split.balanceLines) 권장 — 문자열이면 단순 줄바꿈
-export function overlaySvg(opts: { title: string | string[]; caption: string | string[]; progress: number; W?: number; H?: number }): string {
+// place: 위치 배지("스코틀랜드"), fact: 이 구간에 띄울 팩트 카드 (12/22 재가공: 원본에 없는 정보 추가)
+export function overlaySvg(opts: { title: string | string[]; caption: string | string[]; progress: number; W?: number; H?: number; place?: string; fact?: string }): string {
   const W = opts.W ?? 1080, H = opts.H ?? 1920;
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const wrap = (s: string, max: number, lines: number) => {
@@ -142,10 +143,27 @@ export function overlaySvg(opts: { title: string | string[]; caption: string | s
   const cap = capLines.map((l, i) =>
     `<text x="${W / 2}" y="${capTop + i * (capFs + 16)}" font-size="${capFs}" fill="#ffffff" stroke-width="12" ${font}>${esc(l)}</text>`).join('');
   const barW = Math.max(12, Math.round((W - 64) * Math.min(1, Math.max(0, opts.progress))));
+  // 위치 배지 — 제목 아래, 영상 위
+  const placeTxt = (opts.place ?? '').trim().slice(0, 14);
+  const placeW = placeTxt ? 90 + placeTxt.length * 40 : 0;
+  const place = placeTxt
+    ? `<g><rect x="${(W - placeW) / 2}" y="392" width="${placeW}" height="66" rx="33" fill="#1e6fd9"/>` +
+      `<circle cx="${(W - placeW) / 2 + 40}" cy="425" r="11" fill="#ffffff"/><circle cx="${(W - placeW) / 2 + 40}" cy="425" r="4" fill="#1e6fd9"/>` +
+      `<text x="${(W - placeW) / 2 + 62}" y="439" font-size="40" fill="#ffffff" font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif" font-weight="800">${esc(placeTxt)}</text></g>`
+    : '';
+  // 팩트 카드 — 영상 아래쪽, 자막 위
+  // 영상 아래쪽(자막 위)에 겹치지 않게: 카드 하단 1310 (자막 첫 줄 상단 ~1370)
+  const factLines = opts.fact ? wrap(opts.fact, 19, 2) : [];
+  const factH = factLines.length ? 40 + factLines.length * 58 : 0;
+  const factBottom = 1310;
+  const fact = factLines.length
+    ? `<g><rect x="80" y="${factBottom - factH}" width="${W - 160}" height="${factH}" rx="26" fill="#ffd84d"/>` +
+      factLines.map((l, i) => `<text x="${W / 2}" y="${factBottom - factH + 66 + i * 58}" font-size="46" fill="#14213d" text-anchor="middle" font-family="'Noto Sans KR','Apple SD Gothic Neo',sans-serif" font-weight="900">${esc(l)}</text>`).join('') + `</g>`
+    : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">` +
     `<defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0.55"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient></defs>` +
     `<rect x="0" y="0" width="${W}" height="460" fill="url(#t)"/>` +
-    title + cap +
+    title + place + fact + cap +
     `<rect x="32" y="${H - 40}" width="${barW}" height="8" rx="4" fill="#ffd84d"/></svg>`;
 }
 
@@ -223,4 +241,30 @@ export function blurBoxesFilter(boxes: Box[], inLabel: string, outLabel: string)
     cur = next;
   });
   return parts.join(';');
+}
+
+// 팩트 카드 배치: 자막 구간 중 영상 40%·70% 지점에 가장 가까운 구간에 하나씩 (같은 구간 중복 금지)
+export function placeFacts(chunks: { start: number; end: number }[], total: number, facts: string[]): Map<number, string> {
+  const out = new Map<number, string>();
+  [0.4, 0.7].forEach((ratio, k) => {
+    const f = facts[k];
+    if (!f || !chunks.length) return;
+    const t = total * ratio;
+    let best = -1, bestD = Infinity;
+    chunks.forEach((c, i) => {
+      if (out.has(i) || i === 0) return; // 첫 구간(훅)엔 안 띄움
+      const d = Math.abs((c.start + c.end) / 2 - t);
+      if (d < bestD) { bestD = d; best = i; }
+    });
+    if (best >= 0) out.set(best, f);
+  });
+  return out;
+}
+
+// Claude 응답 {"place":"…","facts":["…","…"]} → 정리 (없으면 빈 값)
+export function parseEnrich(text: string): { place: string; facts: string[] } {
+  try {
+    const j = jsonOf(text, '{');
+    return { place: str(j.place).slice(0, 14), facts: (Array.isArray(j.facts) ? j.facts : []).map(str).filter(Boolean).slice(0, 2).map((f: string) => f.slice(0, 30)) };
+  } catch { return { place: '', facts: [] }; }
 }

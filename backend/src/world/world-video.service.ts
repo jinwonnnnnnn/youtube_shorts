@@ -7,7 +7,7 @@ import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import sharp from 'sharp';
 import { VideoService } from '../video/video.service';
-import { bestWindow, blurBoxesFilter, overlaySvg, parseSceneScores, type Box, type WorldStory } from './world-plan';
+import { bestWindow, blurBoxesFilter, overlaySvg, parseSceneScores, placeFacts, type Box, type WorldStory } from './world-plan';
 import { balanceLines } from '../video/caption-split';
 
 // 2번 채널 영상 조립 — 커먼즈 실제 영상 1개를 가운데(가로 영상은 확대·좌우 크롭), 같은 영상을 흐리게 배경으로,
@@ -37,8 +37,8 @@ export class WorldVideoService {
   }
 
   // localClip: 이미 받아둔 영상(허락받은 URL 등록 경로) — 있으면 커먼즈 다운로드 생략
-  async assemble(opts: { story: WorldStory; audioPath: string; vttPath: string; uploadId: string; musicPath?: string; localClip?: string; blurBoxes?: Box[] }): Promise<string> {
-    const { story, audioPath, vttPath, uploadId, musicPath, localClip, blurBoxes = [] } = opts;
+  async assemble(opts: { story: WorldStory; audioPath: string; vttPath: string; uploadId: string; musicPath?: string; localClip?: string; blurBoxes?: Box[]; place?: string; facts?: string[] }): Promise<string> {
+    const { story, audioPath, vttPath, uploadId, musicPath, localClip, blurBoxes = [], place = '', facts = [] } = opts;
     const dir = this.outputDir;
     const out = path.join(dir, `${uploadId}.mp4`);
     const clipPath = localClip ?? path.join(dir, `${uploadId}_w_clip`);
@@ -58,13 +58,14 @@ export class WorldVideoService {
       // 2. 자막 오버레이 PNG (투명) — 제목 고정 + 문장 단위 자막
       const chunks = this.video.buildChunksFromScript(story.script, fs.readFileSync(vttPath, 'utf8'), duration);
       const frames: { framePath: string; start: number; end: number }[] = [];
-      const render = async (caption: string, progress: number, file: string) => {
-        await sharp(Buffer.from(overlaySvg({ title: balanceLines(story.title, 13), caption: balanceLines(caption, 15), progress }))).resize(OUT_W, OUT_H).png().toFile(file);
+      const factAt = placeFacts(chunks, duration, facts);
+      const render = async (caption: string, progress: number, file: string, fact?: string) => {
+        await sharp(Buffer.from(overlaySvg({ title: balanceLines(story.title, 13), caption: balanceLines(caption, 15), progress, place, fact }))).resize(OUT_W, OUT_H).png().toFile(file);
         temps.push(file);
       };
       for (let i = 0; i < chunks.length; i++) {
         const f = path.join(dir, `${uploadId}_w_ov_${String(i).padStart(4, '0')}.png`);
-        await render(chunks[i].text, chunks[i].end / duration, f);
+        await render(chunks[i].text, chunks[i].end / duration, f, factAt.get(i));
         frames.push({ framePath: f, start: chunks[i].start, end: chunks[i].end });
       }
       if (!frames.length) {
@@ -80,7 +81,8 @@ export class WorldVideoService {
       const ovVideo = path.join(dir, `${uploadId}_w_ov.mov`);
       temps.push(ovVideo);
       await this.ffmpeg(['-y', '-threads', '1', '-f', 'concat', '-safe', '0', '-i', ovList, '-vf', 'fps=30,format=rgba',
-        '-t', duration.toFixed(2), '-c:v', 'qtrle', ovVideo]);
+        // qtrle는 720×1280 RGBA에서 ~390MB → png 코덱 ~43MB (12/22 로컬 측정, 512MB 머신)
+        '-t', duration.toFixed(2), '-threads', '1', '-c:v', 'png', ovVideo]);
 
       // 3. 합성 — 12/15: 가장 움직임 많은 구간에서 시작(하이라이트) + 천천히 확대(펀치인, 최대 ~1.2배)
       //    영상이 대본보다 짧으면 처음부터 반복
@@ -96,7 +98,8 @@ export class WorldVideoService {
         ? `scale=-2:${FG_H},crop='min(iw,${OUT_W})':${FG_H},${zp(OUT_W, FG_H)}`
         : `scale=${fgW}:${fgH}:force_original_aspect_ratio=decrease,pad=${fgW}:${fgH}:(ow-iw)/2:(oh-ih)/2,${zp(fgW, fgH)}`;
       const vf =
-        `[0:v]setpts=PTS-STARTPTS,fps=30,setsar=1,split=2[s1][s2];` +
+        // 첫 장면 1.2초 정지 후 재생 (재가공: 훅 질문을 읽을 시간)
+        `[0:v]setpts=PTS-STARTPTS,fps=30,setsar=1,tpad=start_duration=1.2:start_mode=clone,split=2[s1][s2];` +
         `[s1]scale=90:160:force_original_aspect_ratio=increase,crop=90:160,boxblur=4:1,scale=${OUT_W}:${OUT_H},eq=brightness=-0.12[bg];` +
         `${blurBoxesFilter(blurBoxes, 's2', 's2b')};[s2b]${fg}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[base];` +
         `[1:v]format=rgba[ov];[base][ov]overlay=0:0:eof_action=repeat,format=yuv420p[v]`;

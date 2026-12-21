@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
-import { mergeBoxes, parseCaptionBoxes, type Box, COMMONS_FALLBACK_KEYWORDS, COMMONS_TOPICS, extractJson, parseTopicKeywords, parseWorldPick, pickTopics, WORLD_TOPICS, type WorldStory } from './world-plan';
+import { parseEnrich, mergeBoxes, parseCaptionBoxes, type Box, COMMONS_FALLBACK_KEYWORDS, COMMONS_TOPICS, extractJson, parseTopicKeywords, parseWorldPick, pickTopics, WORLD_TOPICS, type WorldStory } from './world-plan';
 import { commonsSearchUrl, parseCommonsSearch, type CommonsClip } from './commons';
 import { titleSimilarity, TITLE_SIM_THRESHOLD } from '../candidates/dedupe';
 import { cleanComment, fallbackComment } from '../content/engagement';
@@ -184,6 +184,22 @@ JSON만 출력: {"boxes":[{"x":0.1,"y":0.7,"w":0.8,"h":0.1}]}` });
     } catch (e) {
       this.logger.warn(`[world] 원본 자막 위치 찾기 실패: ${e instanceof Error ? e.message : e}`);
       return [];
+    }
+  }
+
+  // 재가공용 정보: 어느 나라·장소 이야기인지 + 화면에 띄울 짧은 팩트 2개 (원본에 없는 정보 추가)
+  async enrich(title: string, script: string): Promise<{ place: string; facts: string[] }> {
+    try {
+      const msg = await this.client.messages.create({
+        model: 'claude-haiku-4-5-20251001', max_tokens: 300,
+        messages: [{ role: 'user', content: `쇼츠 "${title}" 대본: ${script.slice(0, 600)}
+1) place: 이 이야기의 나라·지역 이름 (한국어, 2~8자, 예: "스코틀랜드", "일본 교토"). 모르면 빈 문자열
+2) facts: 화면 카드로 띄울 핵심 정보 2개 — 각 20자 이내, 숫자·비교 위주 (예: "높이 35m, 배 2척을 한 번에"). 대본·널리 알려진 사실만, 지어내기 금지
+JSON만: {"place":"...","facts":["...","..."]}` }],
+      });
+      return parseEnrich(msg.content[0]?.type === 'text' ? msg.content[0].text : '');
+    } catch {
+      return { place: '', facts: [] };
     }
   }
 

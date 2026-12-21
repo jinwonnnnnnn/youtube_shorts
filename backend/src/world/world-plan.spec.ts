@@ -1,7 +1,7 @@
 // 실행: pnpm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blurBoxesFilter, mergeBoxes, parseCaptionBoxes, bestWindow, extractJson, overlaySvg, parseSceneScores, parseKeywords, parseTopicKeywords, parseWorldPick, pickTopics, WORLD_TOPICS } from './world-plan.ts';
+import { parseEnrich, placeFacts, blurBoxesFilter, mergeBoxes, parseCaptionBoxes, bestWindow, extractJson, overlaySvg, parseSceneScores, parseKeywords, parseTopicKeywords, parseWorldPick, pickTopics, WORLD_TOPICS } from './world-plan.ts';
 import type { CommonsClip } from './commons.ts';
 
 const clip = (title: string): CommonsClip => ({ title, pageUrl: 'p', url: 'u', thumbUrl: 't', description: '', artist: 'a', license: 'CC0', duration: 40, width: 1280, height: 720 });
@@ -71,4 +71,15 @@ test('원본 자막 박스: 파싱·정리·합치기·필터', () => {
   const f = blurBoxesFilter(m, 's2', 's2b');
   assert.ok(f.startsWith('[s2]split=2') && f.endsWith('[s2b]') && f.includes('boxblur'));
   assert.equal(blurBoxesFilter([], 'a', 'b'), '[a]null[b]');
+});
+
+test('재가공: 위치 배지·팩트 카드', () => {
+  const svg = overlaySvg({ title: '제목', caption: '자막', progress: 0.5, place: '스코틀랜드', fact: '높이 35m, 배 2척을 한 번에' });
+  assert.ok(svg.includes('스코틀랜드') && svg.includes('높이 35m'));
+  const chunks = [{ start: 0, end: 3 }, { start: 3, end: 7 }, { start: 7, end: 12 }, { start: 12, end: 16 }, { start: 16, end: 20 }];
+  const m = placeFacts(chunks, 20, ['A', 'B']);
+  assert.equal(m.size, 2);
+  assert.ok(!m.has(0));
+  assert.deepEqual(parseEnrich('{"place":"스코틀랜드","facts":["a","b","c"]}'), { place: '스코틀랜드', facts: ['a', 'b'] });
+  assert.deepEqual(parseEnrich('x'), { place: '', facts: [] });
 });

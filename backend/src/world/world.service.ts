@@ -128,7 +128,10 @@ export class WorldService {
         visualStyle = this.video.lastVisualStyle;
         if (this.video.lastIllustrationError) throw new Error(`일러스트 실패: ${this.video.lastIllustrationError}`);
       } else {
-        videoPath = await this.worldVideo.assemble({ story, audioPath, vttPath, uploadId: upload.id, musicPath, localClip, blurBoxes: made.blurBoxes });
+        // 재가공 정보: 위치 배지 + 팩트 카드 2장 (12/22)
+        const { place, facts } = await this.content.enrich(story.title, story.script);
+        this.logger.log(`[world] 재가공: 위치 "${place}" · 팩트 ${facts.length}개`);
+        videoPath = await this.worldVideo.assemble({ story, audioPath, vttPath, uploadId: upload.id, musicPath, localClip, blurBoxes: made.blurBoxes, place, facts });
       }
       upload = await this.uploads.updateStatus(upload.id, UploadStatus.VIDEO_ASSEMBLED, { videoPath, visualStyle });
 
