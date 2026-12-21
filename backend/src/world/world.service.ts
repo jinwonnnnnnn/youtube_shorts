@@ -13,6 +13,8 @@ import { MusicService } from '../music/music.service';
 import { CHANNELS, WORLD_CATEGORY } from '../channels';
 import { WorldContentService } from './world-content.service';
 import { WorldVideoService } from './world-video.service';
+import { ContentService } from '../content/content.service';
+import { VideoService } from '../video/video.service';
 import { creditFor } from './commons';
 
 // 2번 채널 "올인포월드" 파이프라인 — 해외 지식 대본 → TTS → 장면별 실사 영상 → 업로드 (channel='world')
@@ -29,6 +31,8 @@ export class WorldService {
     private readonly music: MusicService,
     private readonly content: WorldContentService,
     private readonly worldVideo: WorldVideoService,
+    private readonly mainContent: ContentService,
+    private readonly video: VideoService,
   ) {}
 
   // 19:00 자동 업로드는 WorldCandidatesService.scheduledUpload (허락받은 후보 우선, 없으면 run())
@@ -41,6 +45,17 @@ export class WorldService {
       // 출처는 표기 의무가 있는 CC BY만 (12/02 사용자 요청: 필요한 것만 표기, 나머지는 아무것도 안 남김)
       const credit = creditFor(story.clip);
       return { story, description: credit ? `${story.description}\n\n${credit}` : story.description, visualStyle: 'commons-clip' };
+    });
+  }
+
+  // 일러스트 형식 (12/22 테스트): 소재·대본은 커먼즈 선택과 같게, 화면은 남의 실사 영상 대신 AI 일러스트 5컷
+  // — 실사+AI내레이션 형식이 새 채널에서도 피드 노출 0 → 땃쥐노땃쥐에서 검증된 일러스트 형식으로 원인 확인
+  async runIllustrated(): Promise<WorldResult> {
+    return this.execute('일러스트', async (used, mine) => {
+      const usedClips = new Set(mine.map((u) => u.sourceUrl).filter((x): x is string => !!x));
+      const story = await this.content.generate(used, usedClips);
+      // 실사 영상을 가리키는 표현("지금 보시는 이건") 그대로여도 일러스트가 같은 장면을 그려 어색하지 않음
+      return { story, description: story.description, visualStyle: 'illustrated', illustrated: true };
     });
   }
 
@@ -75,7 +90,7 @@ export class WorldService {
   // 공통: 업로드 행 생성 → 소재·대본 → TTS → 영상 → 2번 채널 업로드 (+Discord)
   private async execute(
     label: string,
-    makeStory: (usedTitles: string[], mine: Upload[], uploadId: string) => Promise<{ story: WorldStory; description: string; localClip?: string; visualStyle: string; blurBoxes?: Box[] }>,
+    makeStory: (usedTitles: string[], mine: Upload[], uploadId: string) => Promise<{ story: WorldStory; description: string; localClip?: string; visualStyle: string; blurBoxes?: Box[]; illustrated?: boolean }>,
   ): Promise<WorldResult> {
     if (!this.youtube.hasChannel('world')) return { success: false, error: `${CHANNELS.world.tokenEnv} 미설정` };
     if (this.running) return { success: false, error: '이미 실행 중' };
@@ -104,8 +119,18 @@ export class WorldService {
 
       // 3. 영상
       const musicPath = (await this.music.getMusicPath('유익한영상', 60).catch(() => null)) ?? undefined;
-      const videoPath = await this.worldVideo.assemble({ story, audioPath, vttPath, uploadId: upload.id, musicPath, localClip, blurBoxes: made.blurBoxes });
-      upload = await this.uploads.updateStatus(upload.id, UploadStatus.VIDEO_ASSEMBLED, { videoPath, visualStyle: made.visualStyle });
+      let videoPath: string;
+      let visualStyle = made.visualStyle;
+      if (made.illustrated) {
+        // 땃쥐노땃쥐와 같은 일러스트 파이프라인 (장면 5컷 → 자막 합성)
+        const scenePrompts = await this.mainContent.generateScenePrompts(story.script, WORLD_CATEGORY, 5);
+        videoPath = await this.video.assemble({ audioPath, vttPath, title: story.title, category: WORLD_CATEGORY, uploadId: upload.id, script: story.script, musicPath, scenePrompts });
+        visualStyle = this.video.lastVisualStyle;
+        if (this.video.lastIllustrationError) throw new Error(`일러스트 실패: ${this.video.lastIllustrationError}`);
+      } else {
+        videoPath = await this.worldVideo.assemble({ story, audioPath, vttPath, uploadId: upload.id, musicPath, localClip, blurBoxes: made.blurBoxes });
+      }
+      upload = await this.uploads.updateStatus(upload.id, UploadStatus.VIDEO_ASSEMBLED, { videoPath, visualStyle });
 
       // 4. 업로드 (2번 채널 토큰)
       await this.uploads.updateStatus(upload.id, UploadStatus.UPLOADING);

@@ -788,7 +788,7 @@ JSON 배열만 응답:
   }
 
   async generateScenePrompts(script: string, category: string, count = 6): Promise<string[]> {
-    const genre = category === '이거누구잘못임?' ? '연애·커플 갈등 사연' : '웃긴·황당 일상썰';
+    const genre = category === '이거누구잘못임?' ? '연애·커플 갈등 사연' : category === '해외지식' ? '해외의 신기한 실제 현상·문화·기술 설명 (실제 대상·장소를 사실적으로)' : '웃긴·황당 일상썰';
     const prompt = `다음 한국어 ${genre} 나레이션을 ${count}개 장면으로 나눠서,
 각 장면을 묘사하는 영어 이미지 생성 프롬프트를 만들어줘.
 

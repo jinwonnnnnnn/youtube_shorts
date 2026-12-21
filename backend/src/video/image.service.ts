@@ -51,10 +51,12 @@ const THEME: Record<string, { bg1: string; bg2: string; accent: string; emoji: s
 const STORY_DARK_THEME: Record<string, { bg1: string; bg2: string; accent: string; tag: string }> = {
   'Funny Stories':   { bg1: '#0c0c14', bg2: '#181828', accent: '#f59e0b', tag: '웃긴썰' },
   '이거누구잘못임?': { bg1: '#0e0c14', bg2: '#1c1428', accent: '#a855f7', tag: '판결썰' },
+  // 12/22 올인포월드 일러스트 형식 테스트 (실사 영상 + AI 내레이션 형식이 피드 노출 0)
+  '해외지식':        { bg1: '#0c1018', bg2: '#14203a', accent: '#3b82f6', tag: '세계정보' },
 };
 
 // 텍스트 중심 스타일 카테고리 (Pexels 불필요)
-export const STORY_CATEGORIES = ['Funny Stories', '이거누구잘못임?'];
+export const STORY_CATEGORIES = ['Funny Stories', '이거누구잘못임?', '해외지식'];
 
 const HIGHLIGHT_PATTERN = /(\d+(?:\.\d+)?(?:%|배|개|시간|분|초|만|억|원|달러)?|핵심|중요|필수|주의|꿀팁|무료|최고|최대|최소)/g;
 
@@ -180,7 +182,7 @@ export class ImageService {
     const BOTTOM_SAFE = px(330); // 자막 블록이 이 위에서 끝나도록 (하단 UI 회피)
 
     // ── 커뮤니티 카드 헤더 (상단) ──
-    const tagH = px(46); const tagW = px(tagText === '판결썰' ? 118 : 102);
+    const tagH = px(46); const tagW = px(tagText.length >= 4 ? 136 : tagText === '판결썰' ? 118 : 102);
     const tagY = TOP_SAFE;
     // 그리디 워드랩: 글자 수 초과 "전"에 끊어 오버플로 방지
     const greedyWrap = (t: string, max: number): string[] => {
@@ -448,7 +450,7 @@ export class ImageService {
 
       // 소형 카테고리 pill — 좌상단
       const pillH = px(32);
-      const pillW = px(tagText === '판결썰' ? 82 : 68);
+      const pillW = px(tagText.length >= 4 ? 92 : tagText === '판결썰' ? 82 : 68);
       const pillX = px(16); const pillY = px(16);
 
       // 초대형 자막 — 수직 중앙 정렬

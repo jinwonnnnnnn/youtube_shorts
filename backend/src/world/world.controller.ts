@@ -19,6 +19,12 @@ export class WorldController {
     return this.world.run();
   }
 
+  // POST /world/run-illustrated — 일러스트 형식으로 1개 업로드 (12/22 형식 테스트)
+  @Post('run-illustrated')
+  runIllustrated() {
+    return this.world.runIllustrated();
+  }
+
   // ─── 대시보드용 ───
   @Get('candidates')
   list() {
